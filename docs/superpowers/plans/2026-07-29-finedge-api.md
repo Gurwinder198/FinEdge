@@ -200,8 +200,25 @@ describe('loadEnv', () => {
   it('coerces PORT to a number', () => {
     expect(loadEnv({ ...valid, PORT: '8080' }).port).toBe(8080);
   });
+
+  it('accepts PORT=0, meaning let the OS choose a free port', () => {
+    expect(loadEnv({ ...valid, PORT: '0' }).port).toBe(0);
+  });
+
+  it('rejects a non-numeric PORT instead of silently defaulting', () => {
+    expect(() => loadEnv({ ...valid, PORT: 'abc' })).toThrow(/PORT/);
+  });
+
+  it('rejects an out-of-range PORT', () => {
+    expect(() => loadEnv({ ...valid, PORT: '-5' })).toThrow(/PORT/);
+    expect(() => loadEnv({ ...valid, PORT: '70000' })).toThrow(/PORT/);
+  });
 });
 ```
+
+A typo'd `PORT` must fail loudly. `Number(x) || 3000` would hide it — and would
+also override an explicit `PORT=0`, which is a legitimate "pick a free port"
+value — so `parsePort` below validates rather than coalescing.
 
 - [ ] **Step 4: Run the test to verify it fails**
 
@@ -215,6 +232,20 @@ Expected: FAIL — cannot resolve `src/config/env.js`.
 import 'dotenv/config';
 
 const REQUIRED = ['MONGODB_URI', 'JWT_SECRET'];
+const DEFAULT_PORT = 3000;
+const MAX_PORT = 65535;
+
+function parsePort(value) {
+  if (value === undefined || value === '') return DEFAULT_PORT;
+
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > MAX_PORT) {
+    throw new Error(
+      `PORT must be an integer between 0 and ${MAX_PORT}, got: ${JSON.stringify(value)}`
+    );
+  }
+  return port;
+}
 
 export function loadEnv(source = process.env) {
   const missing = REQUIRED.filter((key) => !source[key]);
@@ -229,7 +260,7 @@ export function loadEnv(source = process.env) {
     mongodbUri: source.MONGODB_URI,
     jwtSecret: source.JWT_SECRET,
     jwtExpiresIn: source.JWT_EXPIRES_IN || '1d',
-    port: Number(source.PORT) || 3000,
+    port: parsePort(source.PORT),
     nodeEnv: source.NODE_ENV || 'development',
     anthropicApiKey: source.ANTHROPIC_API_KEY || null,
   };
@@ -242,7 +273,7 @@ export default env;
 - [ ] **Step 6: Run the test to verify it passes**
 
 Run: `npm test -- tests/config/env.test.js`
-Expected: PASS, 3 tests.
+Expected: PASS, 6 tests.
 
 - [ ] **Step 7: Commit**
 
@@ -777,7 +808,7 @@ afterAll(async () => {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npm test -- tests/harness.test.js`
-Expected: PASS, 3 tests. The first run downloads a MongoDB binary and may take a minute; later runs use the cache.
+Expected: PASS, 6 tests. The first run downloads a MongoDB binary and may take a minute; later runs use the cache.
 
 - [ ] **Step 5: Run the full suite**
 
@@ -1042,7 +1073,7 @@ Every source is parsed before bailing out, so one response reports all problems 
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npm test -- tests/middleware/validator.test.js`
-Expected: PASS, 3 tests.
+Expected: PASS, 6 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -1504,7 +1535,7 @@ router.post('/login', validate({ body: loginSchema }), login);
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npm test -- tests/routes/auth.login.test.js`
-Expected: PASS, 3 tests.
+Expected: PASS, 6 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3350,7 +3381,7 @@ npm pkg set scripts.seed="node scripts/seed.js"
 - [ ] **Step 5: Run the test to verify it passes**
 
 Run: `npm test -- tests/scripts/seed.test.js`
-Expected: PASS, 3 tests.
+Expected: PASS, 6 tests.
 
 - [ ] **Step 6: Write the Postman collection**
 
