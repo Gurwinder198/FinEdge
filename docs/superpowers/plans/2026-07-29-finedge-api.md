@@ -24,6 +24,7 @@
 - **Transaction queries are always scoped to the authenticated user id.** A record owned by another user returns 404, never 403 — the API must not confirm the existence of other users' record ids.
 - **Validated input lands on `req.validated`,** never by reassigning `req.query` (a getter in Express 5).
 - **`amount` is always a positive number;** `type` (`'income'` | `'expense'`) carries the sign.
+- **The `jest` object is NOT a global under native ESM.** `describe`, `it` and `expect` are injected, but `jest` is not — verified empirically in this repo, where `typeof jest` is `undefined`. Any test file using `jest.fn()`, `jest.mock()` or `jest.spyOn()` must start with `import { jest } from '@jest/globals';`.
 - Run `npm test` before every commit. Do not commit red tests.
 
 ---
@@ -336,6 +337,7 @@ describe('AppError', () => {
 
 `tests/utils/asyncHandler.test.js`:
 ```js
+import { jest } from '@jest/globals';
 import asyncHandler from '../../src/utils/asyncHandler.js';
 
 describe('asyncHandler', () => {
@@ -2603,6 +2605,7 @@ npm install @anthropic-ai/sdk
 
 `tests/utils/aiHelper.test.js`:
 ```js
+import { jest } from '@jest/globals';
 import { buildRuleInsights, generateInsights } from '../../src/utils/aiHelper.js';
 
 const stats = {
