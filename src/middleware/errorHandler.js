@@ -23,7 +23,6 @@ function normalise(err) {
   return null;
 }
 
-// eslint-disable-next-line no-unused-vars
 export default function errorHandler(err, req, res, next) {
   const known = normalise(err);
 
