@@ -396,8 +396,26 @@ git commit -m "feat: add AppError, asyncHandler and success envelope helper"
 
 `tests/app.test.js`:
 ```js
+import express from 'express';
 import request from 'supertest';
 import app from '../src/app.js';
+import AppError from '../src/utils/AppError.js';
+import asyncHandler from '../src/utils/asyncHandler.js';
+import errorHandler from '../src/middleware/errorHandler.js';
+
+// Error translation is exercised against a throwaway app so that no test-only
+// route ever ships in src/app.js. Tasks 4, 6 and 7 use the same pattern.
+function appThatThrows(err) {
+  const local = express();
+  local.get(
+    '/boom',
+    asyncHandler(async () => {
+      throw err;
+    })
+  );
+  local.use(errorHandler);
+  return local;
+}
 
 describe('app', () => {
   it('GET /health returns the success envelope', async () => {
@@ -412,16 +430,19 @@ describe('app', () => {
     expect(res.body.success).toBe(false);
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
+});
 
+describe('errorHandler', () => {
   it('returns a 400 envelope with details for a thrown AppError', async () => {
-    const res = await request(app).get('/__test/bad-request');
+    const err = AppError.badRequest('Invalid input', [{ path: 'x', message: 'nope' }]);
+    const res = await request(appThatThrows(err)).get('/boom');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details).toEqual([{ path: 'x', message: 'nope' }]);
   });
 
   it('returns a generic 500 for an unexpected error', async () => {
-    const res = await request(app).get('/__test/boom');
+    const res = await request(appThatThrows(new Error('unexpected'))).get('/boom');
     expect(res.status).toBe(500);
     expect(res.body.error.code).toBe('INTERNAL_ERROR');
     expect(res.body.error.message).toBe('Something went wrong');
@@ -518,7 +539,6 @@ export default connectDb;
 ```js
 import express from 'express';
 import asyncHandler from './utils/asyncHandler.js';
-import AppError from './utils/AppError.js';
 import { sendData } from './utils/respond.js';
 import notFound from './middleware/notFound.js';
 import errorHandler from './middleware/errorHandler.js';
@@ -534,30 +554,14 @@ app.get(
   })
 );
 
-if (process.env.NODE_ENV === 'test') {
-  app.get(
-    '/__test/bad-request',
-    asyncHandler(async () => {
-      throw AppError.badRequest('Invalid input', [{ path: 'x', message: 'nope' }]);
-    })
-  );
-  app.get(
-    '/__test/boom',
-    asyncHandler(async () => {
-      throw new Error('unexpected');
-    })
-  );
-}
-
 app.use(notFound);
 app.use(errorHandler);
 
 export default app;
 ```
 
-The `__test` routes exist only under `NODE_ENV=test` so the error contract is
-exercised without waiting for real endpoints. Later tasks mount real routers
-above `notFound`.
+`src/app.js` contains no test-only routes. Later tasks mount real routers between
+`/health` and `notFound`.
 
 `src/server.js`:
 ```js
@@ -653,20 +657,17 @@ export default function logger({ write = (line) => console.log(line) } = {}) {
 
 - [ ] **Step 4: Wire it into the app**
 
-In `src/app.js`, add the import and make it the first `app.use`:
+In `src/app.js`, add the import and make it the first `app.use`. Use exactly this
+mounting line — the ternary silences request logging under `NODE_ENV=test` so the
+suite's output stays readable:
 ```js
 import logger from './middleware/logger.js';
 ```
 ```js
 const app = express();
 
-app.use(logger());
-app.use(express.json());
-```
-
-Silence it during tests by passing a no-op sink:
-```js
 app.use(logger(process.env.NODE_ENV === 'test' ? { write: () => {} } : undefined));
+app.use(express.json());
 ```
 
 - [ ] **Step 5: Run the full suite**
