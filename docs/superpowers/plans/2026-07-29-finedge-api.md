@@ -547,7 +547,6 @@ function normalise(err) {
   return null;
 }
 
-// eslint-disable-next-line no-unused-vars
 export default function errorHandler(err, req, res, next) {
   const known = normalise(err);
 
@@ -566,7 +565,10 @@ export default function errorHandler(err, req, res, next) {
 }
 ```
 
-The `next` parameter is unused but must be present — Express identifies error middleware by its four-argument signature.
+The `next` parameter is unused but must be present — Express identifies error
+middleware by its four-argument signature. No `eslint-disable` comment is needed:
+`eslint.config.js` sets `argsIgnorePattern: '^next$'`, so adding one would itself
+raise an "unused eslint-disable directive" warning.
 
 `src/config/db.js`:
 ```js
