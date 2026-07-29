@@ -61,7 +61,7 @@
 ## Task 1: Project scaffold and environment configuration
 
 **Files:**
-- Create: `package.json`, `jest.config.js`, `.eslintrc.json`, `.prettierrc`, `.gitignore`, `.env.example`
+- Create: `package.json`, `jest.config.js`, `eslint.config.js`, `.prettierrc`, `.gitignore`, `.env.example`
 - Create: `src/config/env.js`
 - Create: `tests/env.js`
 - Test: `tests/config/env.test.js`
@@ -81,7 +81,7 @@ npm pkg set scripts.dev="node --watch src/server.js"
 npm pkg set scripts.test="node --experimental-vm-modules node_modules/jest/bin/jest.js"
 npm pkg set scripts.lint="eslint src tests"
 npm install express mongoose zod jsonwebtoken bcrypt dotenv
-npm install --save-dev jest supertest mongodb-memory-server eslint prettier
+npm install --save-dev jest supertest mongodb-memory-server eslint @eslint/js globals prettier
 ```
 
 `--experimental-vm-modules` is required for Jest to run native ESM. Invoking the Jest binary through `node` (rather than a `NODE_OPTIONS` prefix) keeps the script working on Windows.
@@ -100,14 +100,35 @@ coverage/
 { "singleQuote": true, "printWidth": 90 }
 ```
 
-`.eslintrc.json`:
-```json
-{
-  "env": { "node": true, "es2022": true, "jest": true },
-  "parserOptions": { "ecmaVersion": 2022, "sourceType": "module" },
-  "extends": "eslint:recommended",
-  "rules": { "no-unused-vars": ["error", { "argsIgnorePattern": "^next$" }] }
-}
+`eslint.config.js` — ESLint 9 uses flat config and ignores `.eslintrc.json`
+entirely, so the config must be in this format:
+```js
+import js from '@eslint/js';
+import globals from 'globals';
+
+export default [
+  js.configs.recommended,
+  {
+    files: ['**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: { ...globals.node },
+    },
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^next$' }],
+    },
+  },
+  {
+    files: ['tests/**/*.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.jest } },
+  },
+];
+```
+
+This needs two extra dev dependencies:
+```bash
+npm install --save-dev @eslint/js globals
 ```
 
 `.env.example`:
@@ -226,7 +247,7 @@ Expected: PASS, 3 tests.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add package.json package-lock.json jest.config.js .eslintrc.json .prettierrc .gitignore .env.example src/config/env.js tests/
+git add package.json package-lock.json jest.config.js eslint.config.js .prettierrc .gitignore .env.example src/config/env.js tests/
 git commit -m "chore: scaffold project and add validated env config"
 ```
 
