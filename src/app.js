@@ -4,6 +4,7 @@ import { sendData } from './utils/respond.js';
 import logger from './middleware/logger.js';
 import notFound from './middleware/notFound.js';
 import errorHandler from './middleware/errorHandler.js';
+import authRoutes from './routes/authRoutes.js';
 
 const app = express();
 
@@ -16,6 +17,8 @@ app.get(
     sendData(res, { status: 'ok' });
   })
 );
+
+app.use('/api/auth', authRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
