@@ -2981,7 +2981,6 @@ export async function getInsights(userId, now = new Date()) {
   for (let i = 0; i < SPIKE_LOOKBACK_MONTHS; i += 1) {
     cursor = previousMonth(cursor.year, cursor.month);
     const bounds = monthBounds(cursor.year, cursor.month);
-    // eslint-disable-next-line no-await-in-loop
     const txs = await transactionService.findInRange(userId, bounds.start, bounds.end);
     priorMonths.push(groupByCategory(txs));
   }
