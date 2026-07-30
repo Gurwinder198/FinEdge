@@ -20,3 +20,15 @@ export const listTransactionsQuerySchema = z.object({
 export const idParamSchema = z.object({
   id: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Must be a valid id'),
 });
+
+export const updateTransactionSchema = z
+  .object({
+    type: z.enum(['income', 'expense']).optional(),
+    amount: z.coerce.number().positive().optional(),
+    category: z.string().trim().toLowerCase().min(1).max(40).optional(),
+    description: z.string().trim().max(280).optional(),
+    date: z.coerce.date().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'Provide at least one field to update',
+  });

@@ -1,4 +1,5 @@
 import Transaction from '../models/transactionModel.js';
+import AppError from '../utils/AppError.js';
 
 function buildQuery(userId, { type, category, from, to }) {
   const query = { userId };
@@ -30,4 +31,38 @@ export async function listTransactions(userId, filters) {
   ]);
 
   return { items: items.map((tx) => tx.toJSON()), page, limit, total };
+}
+
+export async function getOwned(userId, id) {
+  const tx = await Transaction.findOne({ _id: id, userId });
+  if (!tx) {
+    throw AppError.notFound('Transaction');
+  }
+  return tx;
+}
+
+export async function updateTransaction(userId, id, patch) {
+  const tx = await Transaction.findOneAndUpdate({ _id: id, userId }, patch, {
+    returnDocument: 'after',
+    runValidators: true,
+  });
+  if (!tx) {
+    throw AppError.notFound('Transaction');
+  }
+  return tx.toJSON();
+}
+
+export async function deleteTransaction(userId, id) {
+  const tx = await Transaction.findOneAndDelete({ _id: id, userId });
+  if (!tx) {
+    throw AppError.notFound('Transaction');
+  }
+}
+
+export async function findInRange(userId, from, to) {
+  const items = await Transaction.find({
+    userId,
+    date: { $gte: from, $lte: to },
+  }).sort({ date: 1 });
+  return items.map((tx) => tx.toJSON());
 }
