@@ -30,3 +30,29 @@ export async function loginUser({ email, password }) {
 
   return { user: user.toJSON(), token: signToken(user.id) };
 }
+
+export async function getUserById(id) {
+  const user = await User.findById(id);
+  if (!user) {
+    throw AppError.notFound('User');
+  }
+  return user.toJSON();
+}
+
+export async function updateUser(id, patch) {
+  const user = await User.findByIdAndUpdate(id, patch, {
+    new: true,
+    runValidators: true,
+  });
+  if (!user) {
+    throw AppError.notFound('User');
+  }
+  return user.toJSON();
+}
+
+export async function deleteUser(id) {
+  const user = await User.findByIdAndDelete(id);
+  if (!user) {
+    throw AppError.notFound('User');
+  }
+}
