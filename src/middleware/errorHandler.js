@@ -20,6 +20,10 @@ function normalise(err) {
     return AppError.conflict(`${field} already exists`);
   }
 
+  if (err.type === 'entity.parse.failed') {
+    return AppError.badRequest('Malformed JSON in request body');
+  }
+
   return null;
 }
 
