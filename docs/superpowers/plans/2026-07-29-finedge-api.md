@@ -3135,6 +3135,7 @@ describe('error contract', () => {
       .set('Authorization', 'Bearer garbage.token.here');
     expect(res.status).toBe(401);
     expect(isFailureEnvelope(res.body)).toBe(true);
+    expect(res.body.error.code).toBe('UNAUTHORIZED');
   });
 
   it('an unknown route returns a 404 envelope', async () => {
@@ -3149,13 +3150,15 @@ describe('error contract', () => {
       .post('/api/auth/register')
       .set('Content-Type', 'application/json')
       .send('{"name": ');
-    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBe(400);
     expect(isFailureEnvelope(res.body)).toBe(true);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('validation failures carry a details array of path and message', async () => {
     const res = await request(app).post('/api/auth/register').send({});
     expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details.length).toBeGreaterThan(0);
     for (const detail of res.body.error.details) {
       expect(typeof detail.path).toBe('string');
