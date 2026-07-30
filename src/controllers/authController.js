@@ -6,3 +6,8 @@ export const register = asyncHandler(async (req, res) => {
   const result = await userService.registerUser(req.validated.body);
   sendData(res, result, 201);
 });
+
+export const login = asyncHandler(async (req, res) => {
+  const result = await userService.loginUser(req.validated.body);
+  sendData(res, result);
+});

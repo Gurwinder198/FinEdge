@@ -16,3 +16,17 @@ export async function registerUser({ name, email, password }) {
 
   return { user: user.toJSON(), token: signToken(user.id) };
 }
+
+export async function loginUser({ email, password }) {
+  const user = await User.findOne({ email }).select('+passwordHash');
+  if (!user) {
+    throw AppError.unauthorized('Invalid email or password');
+  }
+
+  const matches = await bcrypt.compare(password, user.passwordHash);
+  if (!matches) {
+    throw AppError.unauthorized('Invalid email or password');
+  }
+
+  return { user: user.toJSON(), token: signToken(user.id) };
+}
