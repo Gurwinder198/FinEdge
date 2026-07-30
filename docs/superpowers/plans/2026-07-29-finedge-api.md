@@ -2796,7 +2796,7 @@ the response are always the ones the code computed.
 - [ ] **Step 5: Run the test to verify it passes**
 
 Run: `npm test -- tests/utils/aiHelper.test.js`
-Expected: PASS, 8 tests. The throw case prints one `[aiHelper] falling back...` line — that is the fallback working.
+Expected: PASS, 7 tests. The throw case prints one `[aiHelper] falling back...` line — that is the fallback working.
 
 - [ ] **Step 6: Commit**
 
