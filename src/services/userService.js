@@ -41,7 +41,7 @@ export async function getUserById(id) {
 
 export async function updateUser(id, patch) {
   const user = await User.findByIdAndUpdate(id, patch, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   });
   if (!user) {
