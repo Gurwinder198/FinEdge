@@ -1,0 +1,10 @@
+[
+  { "email": "ada@example.com", "type": "income",  "amount": 3200, "category": "salary",    "date": "2026-02-01" },
+  { "email": "ada@example.com", "type": "expense", "amount": 1200, "category": "rent",      "date": "2026-02-03" },
+  { "email": "ada@example.com", "type": "expense", "amount": 180,  "category": "food",      "date": "2026-02-11" },
+  { "email": "ada@example.com", "type": "income",  "amount": 3200, "category": "salary",    "date": "2026-03-01" },
+  { "email": "ada@example.com", "type": "expense", "amount": 1200, "category": "rent",      "date": "2026-03-03" },
+  { "email": "ada@example.com", "type": "expense", "amount": 540,  "category": "food",      "date": "2026-03-14" },
+  { "email": "grace@example.com", "type": "income",  "amount": 4100, "category": "salary",  "date": "2026-03-01" },
+  { "email": "grace@example.com", "type": "expense", "amount": 260, "category": "transport","date": "2026-03-08" }
+]
