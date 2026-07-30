@@ -812,7 +812,7 @@ afterAll(async () => {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npm test -- tests/harness.test.js`
-Expected: PASS, 6 tests. The first run downloads a MongoDB binary and may take a minute; later runs use the cache.
+Expected: PASS, 3 tests. The first run downloads a MongoDB binary and may take a minute; later runs use the cache.
 
 - [ ] **Step 5: Run the full suite**
 
@@ -1077,7 +1077,7 @@ Every source is parsed before bailing out, so one response reports all problems 
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npm test -- tests/middleware/validator.test.js`
-Expected: PASS, 6 tests.
+Expected: PASS, 3 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -1539,7 +1539,7 @@ router.post('/login', validate({ body: loginSchema }), login);
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npm test -- tests/routes/auth.login.test.js`
-Expected: PASS, 6 tests.
+Expected: PASS, 3 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -3386,7 +3386,7 @@ npm pkg set scripts.seed="node scripts/seed.js"
 - [ ] **Step 5: Run the test to verify it passes**
 
 Run: `npm test -- tests/scripts/seed.test.js`
-Expected: PASS, 6 tests.
+Expected: PASS, 3 tests.
 
 - [ ] **Step 6: Write the Postman collection**
 
