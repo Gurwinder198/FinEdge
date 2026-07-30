@@ -1658,7 +1658,7 @@ export async function getUserById(id) {
 
 export async function updateUser(id, patch) {
   const user = await User.findByIdAndUpdate(id, patch, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   });
   if (!user) {
@@ -2250,7 +2250,7 @@ export async function getOwned(userId, id) {
 
 export async function updateTransaction(userId, id, patch) {
   const tx = await Transaction.findOneAndUpdate({ _id: id, userId }, patch, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   });
   if (!tx) {
