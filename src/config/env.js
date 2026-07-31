@@ -16,6 +16,17 @@ function parsePort(value) {
   return port;
 }
 
+function parseCorsOrigin(value) {
+  if (value === undefined || value === '') return '*';
+
+  const origins = value
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+
+  return origins.length > 0 ? origins : '*';
+}
+
 export function loadEnv(source = process.env) {
   const missing = REQUIRED.filter((key) => !source[key]);
   if (missing.length > 0) {
@@ -31,6 +42,7 @@ export function loadEnv(source = process.env) {
     jwtExpiresIn: source.JWT_EXPIRES_IN || '1d',
     port: parsePort(source.PORT),
     nodeEnv: source.NODE_ENV || 'development',
+    corsOrigin: parseCorsOrigin(source.CORS_ORIGIN),
     anthropicApiKey: source.ANTHROPIC_API_KEY || null,
   };
 }

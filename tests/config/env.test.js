@@ -36,4 +36,27 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...valid, PORT: '-5' })).toThrow(/PORT/);
     expect(() => loadEnv({ ...valid, PORT: '70000' })).toThrow(/PORT/);
   });
+
+  it('defaults CORS_ORIGIN to "*" when unset', () => {
+    expect(loadEnv(valid).corsOrigin).toBe('*');
+  });
+
+  it('parses a single CORS_ORIGIN into a one-element array', () => {
+    expect(loadEnv({ ...valid, CORS_ORIGIN: 'http://localhost:5173' }).corsOrigin).toEqual([
+      'http://localhost:5173',
+    ]);
+  });
+
+  it('parses a comma-separated CORS_ORIGIN list, trimming whitespace', () => {
+    expect(
+      loadEnv({
+        ...valid,
+        CORS_ORIGIN: ' http://localhost:5173 , https://finedge.example.com ',
+      }).corsOrigin
+    ).toEqual(['http://localhost:5173', 'https://finedge.example.com']);
+  });
+
+  it('falls back to "*" when CORS_ORIGIN is an empty string', () => {
+    expect(loadEnv({ ...valid, CORS_ORIGIN: '' }).corsOrigin).toBe('*');
+  });
 });

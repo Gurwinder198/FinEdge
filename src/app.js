@@ -1,4 +1,5 @@
 import express from 'express';
+import cors from 'cors';
 import asyncHandler from './utils/asyncHandler.js';
 import { sendData } from './utils/respond.js';
 import logger from './middleware/logger.js';
@@ -9,10 +10,19 @@ import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
+import env from './config/env.js';
 
 const app = express();
 
 app.use(logger(process.env.NODE_ENV === 'test' ? { write: () => {} } : undefined));
+app.use(
+  cors({
+    origin: env.corsOrigin,
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
 app.use(express.json());
 
 app.get(

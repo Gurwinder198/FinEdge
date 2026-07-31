@@ -136,6 +136,7 @@ required variable is missing rather than failing later at first use.
 | `PORT` | no | `3000` | Rejects non-integer or out-of-range values |
 | `NODE_ENV` | no | `development` | |
 | `ANTHROPIC_API_KEY` | no | — | Absent means insights use the rule-based path only |
+| `CORS_ORIGIN` | no | `*` | Comma-separated list of allowed origins, e.g. `http://localhost:5173,https://finedge.example.com` |
 
 `.env` is gitignored and must never be committed.
 
@@ -193,7 +194,7 @@ src/
 scripts/
   seed.js                 Idempotent database seeding
   dev-memory.js           In-memory MongoDB dev server
-tests/                    23 suites, 112 tests
+tests/                    24 suites, 120 tests
 docs/
   FinEdge.postman_collection.json
 ```
@@ -434,6 +435,20 @@ from JSON output, so it cannot leak through a controller that forgets to remove 
 Out of scope for this project: refresh tokens, token revocation, password reset,
 email verification, and account lockout.
 
+### CORS
+
+By default `CORS_ORIGIN` is unset, which allows any origin (`*`) — this keeps the
+API usable out of the box for local development and the Postman collection.
+Restrict it in production by setting a comma-separated list of allowed origins:
+
+```
+CORS_ORIGIN=http://localhost:5173,https://finedge.example.com
+```
+
+Credentials (cookies, the `Authorization` header) are allowed on cross-origin
+requests, and preflight `OPTIONS` requests are handled before the rate limiter and
+routers so they always receive the correct CORS headers.
+
 ### Rate limiting
 
 Two layers apply to every request under `/api`:
@@ -493,7 +508,7 @@ answered with the rule-based result; the endpoint returns 200 either way.
 ## Testing
 
 ```bash
-npm test              # 112 tests across 23 suites
+npm test              # 120 tests across 24 suites
 npm run test:coverage # with the 70% gate
 npm run lint
 ```
@@ -503,10 +518,10 @@ without a service container.
 
 | Metric | Coverage | Threshold |
 |---|---|---|
-| Statements | 93.33% | 70% |
-| Branches | 79.85% | 70% |
-| Functions | 94.44% | 70% |
-| Lines | 94.62% | 70% |
+| Statements | 93.46% | 70% |
+| Branches | 80% | 70% |
+| Functions | 94.62% | 70% |
+| Lines | 94.72% | 70% |
 
 Every protected endpoint is covered by four cases: happy path, validation failure
 (400), unauthenticated (401), and **cross-user access denied** — the last is
