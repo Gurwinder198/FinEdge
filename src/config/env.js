@@ -16,6 +16,16 @@ function parsePort(value) {
   return port;
 }
 
+function parsePositiveInt(name, value, defaultValue) {
+  if (value === undefined || value === '') return defaultValue;
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive integer, got: ${JSON.stringify(value)}`);
+  }
+  return parsed;
+}
+
 function parseCorsOrigin(value) {
   if (value === undefined || value === '') return '*';
 
@@ -44,6 +54,18 @@ export function loadEnv(source = process.env) {
     nodeEnv: source.NODE_ENV || 'development',
     corsOrigin: parseCorsOrigin(source.CORS_ORIGIN),
     anthropicApiKey: source.ANTHROPIC_API_KEY || null,
+    rateLimitWindowMs: parsePositiveInt(
+      'RATE_LIMIT_WINDOW_MS',
+      source.RATE_LIMIT_WINDOW_MS,
+      15 * 60 * 1000
+    ),
+    rateLimitMax: parsePositiveInt('RATE_LIMIT_MAX', source.RATE_LIMIT_MAX, 100),
+    authRateLimitWindowMs: parsePositiveInt(
+      'AUTH_RATE_LIMIT_WINDOW_MS',
+      source.AUTH_RATE_LIMIT_WINDOW_MS,
+      15 * 60 * 1000
+    ),
+    authRateLimitMax: parsePositiveInt('AUTH_RATE_LIMIT_MAX', source.AUTH_RATE_LIMIT_MAX, 10),
   };
 }
 

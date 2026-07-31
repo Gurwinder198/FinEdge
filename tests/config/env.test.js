@@ -59,4 +59,48 @@ describe('loadEnv', () => {
   it('falls back to "*" when CORS_ORIGIN is an empty string', () => {
     expect(loadEnv({ ...valid, CORS_ORIGIN: '' }).corsOrigin).toBe('*');
   });
+
+  describe('rate limit config', () => {
+    it('defaults all four rate limit variables when unset', () => {
+      const config = loadEnv(valid);
+      expect(config.rateLimitWindowMs).toBe(900000);
+      expect(config.rateLimitMax).toBe(100);
+      expect(config.authRateLimitWindowMs).toBe(900000);
+      expect(config.authRateLimitMax).toBe(10);
+    });
+
+    it('accepts valid overrides for all four rate limit variables', () => {
+      const config = loadEnv({
+        ...valid,
+        RATE_LIMIT_WINDOW_MS: '60000',
+        RATE_LIMIT_MAX: '5000',
+        AUTH_RATE_LIMIT_WINDOW_MS: '30000',
+        AUTH_RATE_LIMIT_MAX: '500',
+      });
+      expect(config.rateLimitWindowMs).toBe(60000);
+      expect(config.rateLimitMax).toBe(5000);
+      expect(config.authRateLimitWindowMs).toBe(30000);
+      expect(config.authRateLimitMax).toBe(500);
+    });
+
+    it('rejects a non-numeric rate limit value instead of silently defaulting', () => {
+      expect(() => loadEnv({ ...valid, RATE_LIMIT_MAX: 'abc' })).toThrow(/RATE_LIMIT_MAX/);
+      expect(() => loadEnv({ ...valid, AUTH_RATE_LIMIT_MAX: 'abc' })).toThrow(
+        /AUTH_RATE_LIMIT_MAX/
+      );
+    });
+
+    it('rejects a zero or negative rate limit value', () => {
+      expect(() => loadEnv({ ...valid, RATE_LIMIT_MAX: '0' })).toThrow(/RATE_LIMIT_MAX/);
+      expect(() => loadEnv({ ...valid, RATE_LIMIT_WINDOW_MS: '-1' })).toThrow(
+        /RATE_LIMIT_WINDOW_MS/
+      );
+      expect(() => loadEnv({ ...valid, AUTH_RATE_LIMIT_MAX: '0' })).toThrow(
+        /AUTH_RATE_LIMIT_MAX/
+      );
+      expect(() => loadEnv({ ...valid, AUTH_RATE_LIMIT_WINDOW_MS: '-1' })).toThrow(
+        /AUTH_RATE_LIMIT_WINDOW_MS/
+      );
+    });
+  });
 });

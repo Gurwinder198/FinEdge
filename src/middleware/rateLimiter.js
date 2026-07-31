@@ -1,5 +1,6 @@
 import { rateLimit } from 'express-rate-limit';
 import AppError from '../utils/AppError.js';
+import env from '../config/env.js';
 
 // NOTE ON DEPLOYMENT: express-rate-limit keys requests by `req.ip`. Behind a
 // reverse proxy or load balancer, every request arrives from the proxy's
@@ -11,11 +12,11 @@ import AppError from '../utils/AppError.js';
 // bypass the limiter entirely, and this project has no deployment
 // configuration to justify a specific value.
 
-const API_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const API_LIMIT = 100;
+const API_WINDOW_MS = env.rateLimitWindowMs;
+const API_LIMIT = env.rateLimitMax;
 
-const AUTH_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const AUTH_LIMIT = 10;
+const AUTH_WINDOW_MS = env.authRateLimitWindowMs;
+const AUTH_LIMIT = env.authRateLimitMax;
 
 /**
  * Build a configured express-rate-limit middleware.

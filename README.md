@@ -138,6 +138,10 @@ required variable is missing rather than failing later at first use.
 | `NODE_ENV` | no | `development` | |
 | `ANTHROPIC_API_KEY` | no | — | Absent means insights use the rule-based path only |
 | `CORS_ORIGIN` | no | `*` | Comma-separated list of allowed origins, e.g. `http://localhost:5173,https://finedge.example.com` |
+| `RATE_LIMIT_WINDOW_MS` | no | `900000` (15 min) | Global `/api` rate limit window. Rejects non-integer or non-positive values |
+| `RATE_LIMIT_MAX` | no | `100` | Global `/api` request limit per window |
+| `AUTH_RATE_LIMIT_WINDOW_MS` | no | `900000` (15 min) | Auth-route rate limit window (`/api/auth/register`, `/api/auth/login`) |
+| `AUTH_RATE_LIMIT_MAX` | no | `10` | Auth-route request limit per window |
 
 `.env` is gitignored and must never be committed.
 
@@ -485,8 +489,15 @@ defence against password-guessing on `/login`. `/health` is never throttled.
 A `429` response uses the standard failure envelope with `error.code: "RATE_LIMITED"`.
 Responses also carry `RateLimit` and `RateLimit-Policy` headers (IETF draft-7) so
 clients can see their remaining quota. Rate limiting is disabled whenever
-`NODE_ENV=test`, so it never interferes with the test suite or a Postman collection
-run.
+`NODE_ENV=test`, so it never interferes with the test suite.
+
+The four limits above (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`,
+`AUTH_RATE_LIMIT_WINDOW_MS`, `AUTH_RATE_LIMIT_MAX`) are configurable via
+environment variables — the defaults shown are the strict, correct-for-production
+values and are unchanged by default. `npm run dev:memory` raises `RATE_LIMIT_MAX`
+and `AUTH_RATE_LIMIT_MAX` generously (unless you've already set them yourself),
+since that server exists specifically for exploratory and Postman testing where
+tripping the auth limit would otherwise be a confusing dead end.
 
 ---
 
@@ -696,6 +707,12 @@ token in a collection variable that every other request reads.
 
 The collection is re-runnable: emails are generated per run, and transaction dates
 are derived from today so the analytics endpoints always have current-month data.
+Re-running it repeatedly against a server with the strict production rate limits
+will, however, eventually exhaust the 10-request auth limit — the collection alone
+makes 8 auth requests per run, so two runs inside one 15-minute window is enough.
+`npm run dev:memory` is the intended way to run it: it relaxes the rate limits
+specifically so the collection can be run as many times as you like. See
+[Rate limiting](#rate-limiting) and the troubleshooting entry below.
 
 ---
 
@@ -756,6 +773,12 @@ The token is missing, malformed, or expired. Log in again and send it as
 
 **Unexpected `429 RATE_LIMITED`**
 You've hit the global limit (100 requests / 15 min on `/api`) or the stricter auth
-limit (10 requests / 15 min on register/login). Wait for the window to reset, or
-confirm `NODE_ENV` isn't accidentally set to something other than `test` while
-running the automated tests.
+limit (10 requests / 15 min on register/login). Wait for the window to reset, use
+`npm run dev:memory` (which relaxes both limits), raise `RATE_LIMIT_MAX` /
+`AUTH_RATE_LIMIT_MAX`, or confirm `NODE_ENV` isn't accidentally set to something
+other than `test` while running the automated tests.
+
+**Postman collection suddenly returns 401 everywhere on a re-run**
+You have exhausted the auth rate limit. Register returns 429, so the collection
+never captures a token and every later request sends an empty one. Use
+`npm run dev:memory`, wait for the window to reset, or raise `AUTH_RATE_LIMIT_MAX`.
