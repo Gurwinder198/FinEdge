@@ -181,6 +181,7 @@ src/
     validator.js          Zod validation → req.validated
     requireAuth.js        Bearer token → req.user
     notFound.js           Unmatched route → 404
+    rateLimiter.js         Global + auth request throttling
   utils/
     AppError.js           Single typed error class
     asyncHandler.js       Forwards rejected promises to the error handler
@@ -192,7 +193,7 @@ src/
 scripts/
   seed.js                 Idempotent database seeding
   dev-memory.js           In-memory MongoDB dev server
-tests/                    21 suites, 100 tests
+tests/                    23 suites, 112 tests
 docs/
   FinEdge.postman_collection.json
 ```
@@ -410,6 +411,7 @@ are reported in one response rather than just the first.
 | `FORBIDDEN` | 403 | Reserved; not currently raised |
 | `NOT_FOUND` | 404 | Unknown route, or a record absent **or owned by another user** |
 | `CONFLICT` | 409 | Duplicate email |
+| `RATE_LIMITED` | 429 | Too many requests to a rate-limited route within the window |
 | `INTERNAL_ERROR` | 500 | Anything unrecognised; internal details are never leaked |
 
 A record belonging to another user returns **404, not 403** — the API never confirms
@@ -430,7 +432,25 @@ bcrypt at 10 rounds. `passwordHash` is excluded from queries by default and stri
 from JSON output, so it cannot leak through a controller that forgets to remove it.
 
 Out of scope for this project: refresh tokens, token revocation, password reset,
-email verification, rate limiting, and account lockout.
+email verification, and account lockout.
+
+### Rate limiting
+
+Two layers apply to every request under `/api`:
+
+| Limiter | Scope | Limit |
+|---|---|---|
+| Global | All `/api` routes | 100 requests / 15 minutes |
+| Auth | `POST /api/auth/register`, `POST /api/auth/login` | 10 requests / 15 minutes |
+
+Auth requests count against both limiters at once — that's intentional, layered
+defence against password-guessing on `/login`. `/health` is never throttled.
+
+A `429` response uses the standard failure envelope with `error.code: "RATE_LIMITED"`.
+Responses also carry `RateLimit` and `RateLimit-Policy` headers (IETF draft-7) so
+clients can see their remaining quota. Rate limiting is disabled whenever
+`NODE_ENV=test`, so it never interferes with the test suite or a Postman collection
+run.
 
 ---
 
@@ -473,7 +493,7 @@ answered with the rule-based result; the endpoint returns 200 either way.
 ## Testing
 
 ```bash
-npm test              # 100 tests across 21 suites
+npm test              # 112 tests across 23 suites
 npm run test:coverage # with the 70% gate
 npm run lint
 ```
@@ -483,10 +503,10 @@ without a service container.
 
 | Metric | Coverage | Threshold |
 |---|---|---|
-| Statements | 92.46% | 70% |
-| Branches | 77.27% | 70% |
-| Functions | 94.11% | 70% |
-| Lines | 93.75% | 70% |
+| Statements | 93.33% | 70% |
+| Branches | 79.85% | 70% |
+| Functions | 94.44% | 70% |
+| Lines | 94.62% | 70% |
 
 Every protected endpoint is covered by four cases: happy path, validation failure
 (400), unauthenticated (401), and **cross-user access denied** — the last is
@@ -569,3 +589,9 @@ instead of silently falling back to 3000.
 **401 on every protected request**
 The token is missing, malformed, or expired. Log in again and send it as
 `Authorization: Bearer <token>` — note the `Bearer ` prefix.
+
+**Unexpected `429 RATE_LIMITED`**
+You've hit the global limit (100 requests / 15 min on `/api`) or the stricter auth
+limit (10 requests / 15 min on register/login). Wait for the window to reset, or
+confirm `NODE_ENV` isn't accidentally set to something other than `test` while
+running the automated tests.

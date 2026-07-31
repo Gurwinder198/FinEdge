@@ -23,4 +23,18 @@ describe('AppError', () => {
     expect(AppError.conflict('Email already registered').statusCode).toBe(409);
     expect(AppError.conflict('Email already registered').code).toBe('CONFLICT');
   });
+
+  it('builds a 429 for rate limiting with a default message', () => {
+    const err = AppError.tooManyRequests();
+    expect(err.statusCode).toBe(429);
+    expect(err.code).toBe('RATE_LIMITED');
+    expect(err.message).toBe('Too many requests, please try again later');
+  });
+
+  it('builds a 429 with a custom message', () => {
+    const err = AppError.tooManyRequests('Too many authentication attempts, please try again later');
+    expect(err.statusCode).toBe(429);
+    expect(err.code).toBe('RATE_LIMITED');
+    expect(err.message).toBe('Too many authentication attempts, please try again later');
+  });
 });
