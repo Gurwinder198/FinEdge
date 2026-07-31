@@ -172,6 +172,7 @@ src/
     transactionController.js  analyticsController.js
   services/               Business rules, ownership checks
     userService.js  transactionService.js  analyticsService.js
+    cacheService.js        Generic in-memory TTL cache
   models/                 Mongoose schemas and indexes
     userModel.js  transactionModel.js
   schemas/                Zod request schemas
@@ -190,11 +191,12 @@ src/
     token.js              JWT sign/verify
     analytics.js          Pure aggregation functions (no DB, no req)
     aiHelper.js           Rule-based insights + optional Claude write-up
+    eventBus.js           In-process EventEmitter for transaction writes
   data/                   Seed fixtures
 scripts/
   seed.js                 Idempotent database seeding
   dev-memory.js           In-memory MongoDB dev server
-tests/                    24 suites, 120 tests
+tests/                    25 suites, 130 tests
 docs/
   FinEdge.postman_collection.json
 ```
@@ -503,12 +505,35 @@ never the model.
 **The LLM path can never fail a request.** Any API error is caught, logged, and
 answered with the rule-based result; the endpoint returns 200 either way.
 
+### Summary cache
+
+`GET /api/analytics/summary` recomputes a user's entire transaction history on every
+call, so its result is cached in-process for 60 seconds (`src/services/cacheService.js`,
+a generic TTL cache, not analytics-specific). The cache is invalidated immediately —
+not just left to expire — whenever that user creates, updates, or deletes a
+transaction, so a write is always reflected on the very next read. Invalidation is
+scoped per user: one user's write never evicts another user's cached summary.
+
+Writes are announced through a small in-process event bus
+(`src/utils/eventBus.js`, built on Node's `EventEmitter`) that `transactionService`
+emits on after every successful mutation. The analytics service subscribes to it to
+evict the affected user's cache entry. The same bus is intended to back a future
+real-time (SSE) updates endpoint, which is why it exists as a standalone module
+rather than being wired directly into the cache.
+
+The cache is per-process, in-memory state: it does not survive a restart and is not
+shared across multiple instances of the API. That is a deliberate simplicity
+trade-off for this project, not an oversight — a distributed cache would need a
+shared store (e.g. Redis) to stay consistent across processes.
+
+`getMonthly` and `getInsights` are not cached.
+
 ---
 
 ## Testing
 
 ```bash
-npm test              # 120 tests across 24 suites
+npm test              # 130 tests across 25 suites
 npm run test:coverage # with the 70% gate
 npm run lint
 ```
@@ -518,10 +543,10 @@ without a service container.
 
 | Metric | Coverage | Threshold |
 |---|---|---|
-| Statements | 93.46% | 70% |
-| Branches | 80% | 70% |
-| Functions | 94.62% | 70% |
-| Lines | 94.72% | 70% |
+| Statements | 94.01% | 70% |
+| Branches | 80.53% | 70% |
+| Functions | 95.04% | 70% |
+| Lines | 95.2% | 70% |
 
 Every protected endpoint is covered by four cases: happy path, validation failure
 (400), unauthenticated (401), and **cross-user access denied** — the last is

@@ -7,10 +7,29 @@ import {
   detectSpikes,
 } from '../utils/analytics.js';
 import { generateInsights } from '../utils/aiHelper.js';
+import { TTLCache, DEFAULT_TTL_MS } from './cacheService.js';
+import { bus, TRANSACTION_CHANGED } from '../utils/eventBus.js';
 
 const EPOCH = new Date(0);
 const FAR_FUTURE = new Date('2999-12-31');
 const SPIKE_LOOKBACK_MONTHS = 3;
+
+// Cache for GET /api/analytics/summary only — getMonthly and getInsights are
+// left uncached to keep the change surface small. Exported so tests can
+// assert on it directly (e.g. that a key was populated, or evicted).
+export const summaryCache = new TTLCache();
+
+function summaryKey(userId) {
+  return `summary:${userId}`;
+}
+
+// Invalidate immediately on any write by the affected user, rather than
+// waiting out the TTL — a stale summary after a write is the one outcome
+// this cache must never produce. Scoped to the event's userId so a write by
+// one user never evicts another user's cached summary.
+bus.on(TRANSACTION_CHANGED, ({ userId }) => {
+  summaryCache.delete(summaryKey(userId));
+});
 
 function monthBounds(year, month) {
   return {
@@ -24,8 +43,16 @@ function previousMonth(year, month) {
 }
 
 export async function getSummary(userId) {
+  const key = summaryKey(userId);
+  const cached = summaryCache.get(key);
+  if (cached) {
+    return cached;
+  }
+
   const transactions = await transactionService.findInRange(userId, EPOCH, FAR_FUTURE);
-  return { summary: summarize(transactions), categories: groupByCategory(transactions) };
+  const result = { summary: summarize(transactions), categories: groupByCategory(transactions) };
+  summaryCache.set(key, result, DEFAULT_TTL_MS);
+  return result;
 }
 
 export async function getMonthly(userId, year, month) {

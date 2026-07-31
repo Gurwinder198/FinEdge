@@ -1,5 +1,6 @@
 import Transaction from '../models/transactionModel.js';
 import AppError from '../utils/AppError.js';
+import { bus, TRANSACTION_CHANGED } from '../utils/eventBus.js';
 
 function buildQuery(userId, { type, category, from, to }) {
   const query = { userId };
@@ -15,6 +16,7 @@ function buildQuery(userId, { type, category, from, to }) {
 
 export async function createTransaction(userId, data) {
   const tx = await Transaction.create({ ...data, userId });
+  bus.emit(TRANSACTION_CHANGED, { userId: String(userId), action: 'created' });
   return tx.toJSON();
 }
 
@@ -49,6 +51,7 @@ export async function updateTransaction(userId, id, patch) {
   if (!tx) {
     throw AppError.notFound('Transaction');
   }
+  bus.emit(TRANSACTION_CHANGED, { userId: String(userId), action: 'updated' });
   return tx.toJSON();
 }
 
@@ -57,6 +60,7 @@ export async function deleteTransaction(userId, id) {
   if (!tx) {
     throw AppError.notFound('Transaction');
   }
+  bus.emit(TRANSACTION_CHANGED, { userId: String(userId), action: 'deleted' });
 }
 
 export async function findInRange(userId, from, to) {
@@ -69,5 +73,6 @@ export async function findInRange(userId, from, to) {
 
 export async function deleteAllForUser(userId) {
   const result = await Transaction.deleteMany({ userId });
+  bus.emit(TRANSACTION_CHANGED, { userId: String(userId), action: 'deleted' });
   return result.deletedCount;
 }
