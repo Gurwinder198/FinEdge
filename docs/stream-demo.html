@@ -1,0 +1,149 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>FinEdge — real-time stream demo</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; margin-bottom: 0.25rem; }
+  p.sub { color: #666; margin-top: 0; }
+  fieldset { border: 1px solid #ddd; border-radius: 6px; margin-bottom: 1rem; }
+  label { display: inline-block; width: 5.5rem; }
+  input { padding: 0.35rem; width: 18rem; font: inherit; }
+  button { padding: 0.4rem 0.9rem; font: inherit; cursor: pointer; }
+  #log { background: #111; color: #d6e9c6; padding: 1rem; border-radius: 6px;
+         height: 340px; overflow-y: auto; white-space: pre-wrap;
+         font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .status { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 12px; }
+  .on  { background: #d4edda; color: #155724; }
+  .off { background: #f8d7da; color: #721c24; }
+</style>
+
+<h1>FinEdge — real-time stream demo</h1>
+<p class="sub">
+  Watches <code>GET /api/stream</code>. Open this page, then create a transaction from
+  Postman or curl and watch it arrive here instantly.
+</p>
+
+<fieldset>
+  <legend>1. Log in</legend>
+  <p><label>Base URL</label><input id="base" value="http://localhost:3000" /></p>
+  <p><label>Email</label><input id="email" value="ada@example.com" /></p>
+  <p><label>Password</label><input id="password" type="password" value="sup3rsecret" /></p>
+  <p><button id="login">Log in</button> <span id="authState" class="status off">logged out</span></p>
+</fieldset>
+
+<fieldset>
+  <legend>2. Connect the stream</legend>
+  <p>
+    <button id="connect" disabled>Connect</button>
+    <button id="disconnect" disabled>Disconnect</button>
+    <span id="streamState" class="status off">disconnected</span>
+  </p>
+</fieldset>
+
+<fieldset>
+  <legend>3. Trigger an event</legend>
+  <p><button id="spend" disabled>Create a random expense</button></p>
+</fieldset>
+
+<div id="log"></div>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  let jwt = null;
+  let es = null;
+
+  function log(line, prefix = '·') {
+    const el = $('log');
+    el.textContent += `${new Date().toLocaleTimeString()} ${prefix} ${line}\n`;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function setAuth(on) {
+    $('authState').textContent = on ? 'logged in' : 'logged out';
+    $('authState').className = `status ${on ? 'on' : 'off'}`;
+    $('connect').disabled = !on;
+    $('spend').disabled = !on;
+  }
+
+  function setStream(on) {
+    $('streamState').textContent = on ? 'connected' : 'disconnected';
+    $('streamState').className = `status ${on ? 'on' : 'off'}`;
+    $('connect').disabled = on || !jwt;
+    $('disconnect').disabled = !on;
+  }
+
+  $('login').onclick = async () => {
+    const res = await fetch(`${$('base').value}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: $('email').value, password: $('password').value }),
+    });
+    const body = await res.json();
+    if (!body.success) return log(`login failed: ${body.error.message}`, '✗');
+    jwt = body.data.token;
+    setAuth(true);
+    log(`logged in as ${body.data.user.email}`, '✓');
+  };
+
+  // Tickets are single-use, so every connection — including a reconnect after a
+  // dropped stream — needs a fresh one. EventSource reuses its original URL on
+  // auto-reconnect, which would replay a spent ticket and 401, so we close it
+  // and build a new EventSource with a new ticket instead.
+  async function newTicket() {
+    const res = await fetch(`${$('base').value}/api/stream/ticket`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${jwt}` },
+    });
+    const body = await res.json();
+    if (!body.success) throw new Error(body.error.message);
+    return body.data.ticket;
+  }
+
+  async function connect() {
+    const ticket = await newTicket();
+    log(`got ticket ${ticket.slice(0, 12)}… (single use, 30s)`, '→');
+
+    es = new EventSource(`${$('base').value}/api/stream?ticket=${ticket}`);
+
+    es.onopen = () => { setStream(true); log('stream open', '✓'); };
+
+    es.addEventListener('transaction', (e) => {
+      const data = JSON.parse(e.data);
+      log(`transaction ${data.action}  (userId ${data.userId.slice(-6)})`, '★');
+    });
+
+    es.onerror = async () => {
+      es.close();
+      setStream(false);
+      log('stream dropped — reconnecting with a fresh ticket', '!');
+      setTimeout(() => connect().catch((err) => log(err.message, '✗')), 1500);
+    };
+  }
+
+  $('connect').onclick = () => connect().catch((err) => log(err.message, '✗'));
+
+  $('disconnect').onclick = () => {
+    if (es) es.close();
+    es = null;
+    setStream(false);
+    log('disconnected', '·');
+  };
+
+  $('spend').onclick = async () => {
+    const notes = ['coffee at the cafe', 'uber home', 'weekly grocery shop', 'cinema tickets', 'pharmacy'];
+    const description = notes[Math.floor(Math.random() * notes.length)];
+    const res = await fetch(`${$('base').value}/api/transactions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+      body: JSON.stringify({
+        type: 'expense',
+        amount: Math.round(Math.random() * 80) + 5,
+        description,
+        date: new Date().toISOString().slice(0, 10),
+      }),
+    });
+    const body = await res.json();
+    if (!body.success) return log(`create failed: ${body.error.message}`, '✗');
+    log(`POSTed "${description}" £${body.data.amount} → category "${body.data.category}"`, '↑');
+  };
+</script>
