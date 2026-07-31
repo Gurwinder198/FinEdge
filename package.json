@@ -12,7 +12,8 @@
     "dev": "node --watch src/server.js",
     "lint": "eslint src tests",
     "test:coverage": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
-    "seed": "node scripts/seed.js"
+    "seed": "node scripts/seed.js",
+    "dev:memory": "node scripts/dev-memory.js"
   },
   "keywords": [],
   "author": "",
