@@ -22,6 +22,7 @@ architecture, middleware, and clean REST design.
 - [Response envelope](#response-envelope)
 - [Authentication](#authentication)
 - [Analytics and insights](#analytics-and-insights)
+- [Real-time updates](#real-time-updates)
 - [Testing](#testing)
 - [Postman collection](#postman-collection)
 - [Seed data](#seed-data)
@@ -167,6 +168,7 @@ src/
     db.js                 Mongoose connection with retry
   routes/                 Path + method + middleware chain
     authRoutes.js  userRoutes.js  transactionRoutes.js  analyticsRoutes.js
+    streamRoutes.js         SSE transaction feed
   controllers/            Read req, call a service, shape the response
     authController.js  userController.js
     transactionController.js  analyticsController.js
@@ -182,6 +184,7 @@ src/
     logger.js             One line per completed request
     validator.js          Zod validation → req.validated
     requireAuth.js        Bearer token → req.user
+    requireAuthStream.js  Query-string token → req.user, for /api/stream only
     notFound.js           Unmatched route → 404
     rateLimiter.js         Global + auth request throttling
   utils/
@@ -196,7 +199,7 @@ src/
 scripts/
   seed.js                 Idempotent database seeding
   dev-memory.js           In-memory MongoDB dev server
-tests/                    25 suites, 130 tests
+tests/                    26 suites, 137 tests
 docs/
   FinEdge.postman_collection.json
 ```
@@ -363,6 +366,12 @@ collection.
 | GET | `/api/analytics/monthly?year=&month=` | 200 `{ period, summary, categories, monthOverMonth }` |
 | GET | `/api/analytics/insights` | 200 `{ period, headline, findings, generatedBy }` |
 
+### Real-time
+
+| Method | Path | Success |
+|---|---|---|
+| GET | `/api/stream` | 200 `text/event-stream`, one connection per client |
+
 ```bash
 curl "http://localhost:3000/api/analytics/monthly?year=2026&month=3" \
   -H "Authorization: Bearer $TOKEN"
@@ -517,9 +526,10 @@ scoped per user: one user's write never evicts another user's cached summary.
 Writes are announced through a small in-process event bus
 (`src/utils/eventBus.js`, built on Node's `EventEmitter`) that `transactionService`
 emits on after every successful mutation. The analytics service subscribes to it to
-evict the affected user's cache entry. The same bus is intended to back a future
-real-time (SSE) updates endpoint, which is why it exists as a standalone module
-rather than being wired directly into the cache.
+evict the affected user's cache entry. The same bus also backs the real-time
+`GET /api/stream` endpoint described below — the cache and the SSE stream are two
+independent subscribers to the same writes, which is why the bus exists as a
+standalone module rather than being wired directly into either one.
 
 The cache is per-process, in-memory state: it does not survive a restart and is not
 shared across multiple instances of the API. That is a deliberate simplicity
@@ -530,23 +540,94 @@ shared store (e.g. Redis) to stay consistent across processes.
 
 ---
 
+## Real-time updates
+
+`GET /api/stream` is a Server-Sent Events (SSE) connection. Every time the
+authenticated user creates, updates or deletes a transaction, an event arrives
+on the stream immediately — no polling required. It is the second consumer of
+the event bus described above; the cache is the first.
+
+### Connecting
+
+The browser `EventSource` API cannot set request headers, so it cannot send
+`Authorization: Bearer <token>`. The token is therefore passed as a query
+parameter instead:
+
+```js
+const es = new EventSource(`/api/stream?token=${token}`);
+es.addEventListener('transaction', (e) => console.log(JSON.parse(e.data)));
+```
+
+### Event shape
+
+```
+event: transaction
+data: {"action":"created","userId":"..."}
+
+```
+
+`action` is `"created"`, `"updated"` or `"deleted"`. Events are **scoped to the
+authenticated user** — a connection only ever receives events for transactions
+that user owns; another user's activity is never forwarded to it.
+
+A `: ping` comment is sent every 30 seconds as a heartbeat, so proxies and load
+balancers do not treat the connection as idle and close it. Comment lines
+(starting with `:`) are part of the SSE protocol and are ignored by
+`EventSource`, so no client-side handling is needed for them.
+
+### The token-in-the-URL trade-off
+
+Putting a JWT in a query string is **weaker than header auth** — it can end up
+in server access logs, reverse-proxy logs, and browser history in a way a
+header never does. This weakening is deliberately contained to this one
+endpoint:
+
+- `src/middleware/requireAuthStream.js` is a separate middleware from
+  `requireAuth.js` and is the only place a query-string token is accepted.
+  Every other endpoint still requires a header, so this exposure never spreads
+  to the rest of the API.
+- The app's own request logger (`src/middleware/logger.js`) redacts any
+  `token` query parameter to `REDACTED` before writing a log line, so the
+  token never appears in FinEdge's own logs.
+- This does **not** protect against upstream infrastructure — a reverse proxy,
+  CDN, or load balancer in front of this API may still record the full URL,
+  including the token, in its own access logs. If you deploy behind such
+  infrastructure, configure it not to log query strings on this path, or
+  accept the residual exposure.
+
+### Failure handling
+
+A missing or invalid token returns the standard `401 UNAUTHORIZED` failure
+envelope, exactly like every other protected route — that check happens
+before any stream headers are written. Once the connection is established,
+though, the response is committed to `text/event-stream` and can no longer be
+turned into a JSON error response; a failure inside an open stream is logged
+and the connection is closed instead.
+
+---
+
 ## Testing
 
 ```bash
-npm test              # 130 tests across 25 suites
+npm test              # 137 tests across 26 suites
 npm run test:coverage # with the 70% gate
 npm run lint
 ```
 
 Tests run against an in-memory MongoDB, so **no database is required** and CI works
-without a service container.
+without a service container. `tests/routes/stream.test.js` drives the SSE endpoint
+with Node's built-in `http` module rather than Supertest, since Supertest expects a
+response to finish and an SSE connection deliberately never does; it also asserts
+that the bus listener a connection registers is removed again once the client
+disconnects, so a leaked listener per connection would fail the suite instead of
+going unnoticed.
 
 | Metric | Coverage | Threshold |
 |---|---|---|
-| Statements | 94.01% | 70% |
-| Branches | 80.53% | 70% |
-| Functions | 95.04% | 70% |
-| Lines | 95.2% | 70% |
+| Statements | 92.84% | 70% |
+| Branches | 81.52% | 70% |
+| Functions | 94.39% | 70% |
+| Lines | 93.77% | 70% |
 
 Every protected endpoint is covered by four cases: happy path, validation failure
 (400), unauthenticated (401), and **cross-user access denied** — the last is
