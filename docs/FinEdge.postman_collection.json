@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "FinEdge API",
-    "description": "Personal Finance & Expense Tracker API.\n\nStart the server first, then hit Run Collection. Requests are ordered so a full run works end to end: Register captures the auth token, the transaction requests capture an id, and later folders reuse both.\n\nEmails are generated per run, so the collection can be run repeatedly without wiping the database. Transaction dates are generated relative to today, so the analytics and insights endpoints always have current-month data to work with.",
+    "description": "Personal Finance & Expense Tracker API.\n\nStart the server first, then hit Run Collection. Requests are ordered so a full run works end to end: Register captures the auth token, the transaction requests capture an id, and later folders reuse both.\n\nEmails are generated per run, so the collection can be run repeatedly without wiping the database. Transaction dates are generated relative to today, so the analytics and insights endpoints always have current-month data to work with.\n\nFolder 08 demonstrates keyword auto-categorization and the budget-suggestion endpoint under a dedicated user (Carol), so it never disturbs the transaction counts asserted earlier in the run.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -32,8 +32,10 @@
     { "key": "baseUrl", "value": "http://localhost:3000" },
     { "key": "token", "value": "" },
     { "key": "bobToken", "value": "" },
+    { "key": "carolToken", "value": "" },
     { "key": "runEmail", "value": "" },
     { "key": "bobEmail", "value": "" },
+    { "key": "carolEmail", "value": "" },
     { "key": "password", "value": "sup3rsecret" },
     { "key": "txId", "value": "" }
   ],
@@ -1207,6 +1209,123 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{bobToken}}" }],
             "url": "{{baseUrl}}/api/users/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Auto-categorization & Budgets",
+      "item": [
+        {
+          "name": "Register Carol  201",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.collectionVariables.set('carolEmail', 'carol+' + Date.now() + '@example.com');"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('carolToken', pm.response.json().data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Carol\",\n  \"email\": \"{{carolEmail}}\",\n  \"password\": \"{{password}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create expense without category (derived)  201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('category derived from description', () => {",
+                  "  pm.expect(pm.response.json().data.category).to.eql('food');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{carolToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/api/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amount\": 15,\n  \"description\": \"Coffee at the cafe near the office\",\n  \"date\": \"{{dateThisMonth}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create without category or description  400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('code is VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{carolToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/api/transactions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"expense\",\n  \"amount\": 15,\n  \"date\": \"{{dateThisMonth}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /api/analytics/budgets  200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('period and budgets shape', () => {",
+                  "  pm.expect(d.period).to.have.property('year');",
+                  "  pm.expect(d.period).to.have.property('month');",
+                  "  pm.expect(d.budgets).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{carolToken}}" }],
+            "url": "{{baseUrl}}/api/analytics/budgets"
           }
         }
       ]

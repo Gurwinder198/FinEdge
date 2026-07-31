@@ -60,9 +60,36 @@ describe('/api/analytics', () => {
   });
 
   it('every analytics route requires authentication', async () => {
-    for (const path of ['/summary', '/monthly?year=2026&month=3', '/insights']) {
+    for (const path of ['/summary', '/monthly?year=2026&month=3', '/insights', '/budgets']) {
       const res = await request(app).get(`/api/analytics${path}`);
       expect(res.status).toBe(401);
     }
+  });
+
+  it('budgets returns 200 with a period and a budgets array', async () => {
+    const now = new Date();
+    const thisMonth = now.toISOString().slice(0, 10);
+    const token = await authToken();
+    await post(token, { type: 'expense', amount: 100, category: 'food', date: thisMonth });
+
+    const res = await get(token, '/api/analytics/budgets');
+    expect(res.status).toBe(200);
+    expect(res.body.data.period).toEqual({
+      year: now.getUTCFullYear(),
+      month: now.getUTCMonth() + 1,
+    });
+    expect(Array.isArray(res.body.data.budgets)).toBe(true);
+  });
+
+  it('budgets is scoped to the caller — another user spending never appears', async () => {
+    const now = new Date();
+    const thisMonth = now.toISOString().slice(0, 10);
+    const ada = await authToken('ada@example.com');
+    const bob = await authToken('bob@example.com');
+    await post(bob, { type: 'expense', amount: 999, category: 'rent', date: thisMonth });
+
+    const res = await get(ada, '/api/analytics/budgets');
+    expect(res.status).toBe(200);
+    expect(res.body.data.budgets.every((b) => b.category !== 'rent')).toBe(true);
   });
 });

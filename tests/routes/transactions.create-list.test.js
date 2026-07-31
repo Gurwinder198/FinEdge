@@ -43,6 +43,56 @@ describe('POST /api/transactions', () => {
   });
 });
 
+describe('POST /api/transactions — auto-categorization', () => {
+  it('derives the category from description when category is omitted and a keyword matches', async () => {
+    const token = await authToken();
+    const res = await post(token, {
+      type: 'expense',
+      amount: 12,
+      description: 'Coffee at the corner cafe',
+      date: '2026-03-10',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.category).toBe('food');
+  });
+
+  it('falls back to "uncategorized" when category is omitted and nothing matches', async () => {
+    const token = await authToken();
+    const res = await post(token, {
+      type: 'expense',
+      amount: 12,
+      description: 'quantum flux capacitor maintenance',
+      date: '2026-03-10',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.category).toBe('uncategorized');
+  });
+
+  it('never overrides an explicitly supplied category, even when description suggests another', async () => {
+    const token = await authToken();
+    const res = await post(token, {
+      type: 'expense',
+      amount: 12,
+      category: 'entertainment',
+      description: 'Coffee at the corner cafe',
+      date: '2026-03-10',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.category).toBe('entertainment');
+  });
+
+  it('returns 400 when both category and description are omitted', async () => {
+    const token = await authToken();
+    const res = await post(token, {
+      type: 'expense',
+      amount: 12,
+      date: '2026-03-10',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
 describe('GET /api/transactions', () => {
   it('returns only the caller transactions', async () => {
     const ada = await authToken('ada@example.com');

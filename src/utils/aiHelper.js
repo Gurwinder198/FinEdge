@@ -21,7 +21,7 @@ export function getClient() {
 }
 
 export function buildRuleInsights(stats) {
-  const { summary, categories, savingsRate, spikes } = stats;
+  const { summary, categories, savingsRate, spikes, budgets } = stats;
 
   if (summary.count === 0) {
     return {
@@ -51,6 +51,16 @@ export function buildRuleInsights(stats) {
     findings.push(
       `Spending on ${spike.category} was ${spike.ratio}x its recent average of ${spike.average}.`
     );
+  }
+
+  if (budgets && budgets.length > 0) {
+    const worst = budgets.find((budget) => budget.status === 'over');
+    if (worst) {
+      const over = Math.round((worst.current - worst.suggested) * 100) / 100;
+      findings.push(
+        `${worst.category} is ${over} over its suggested monthly budget of ${worst.suggested}.`
+      );
+    }
   }
 
   return { headline, findings };

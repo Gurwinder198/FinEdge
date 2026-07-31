@@ -32,6 +32,51 @@ describe('analyticsService.getInsights', () => {
       'Spending on entertainment was 3x its recent average of 100.'
     );
   });
+
+  it('adds a saving-tip finding when a category is over its suggested budget', async () => {
+    await seedExpense(100, 'entertainment', 4); // May
+    await seedExpense(100, 'entertainment', 3); // April
+    await seedExpense(100, 'entertainment', 2); // March
+    await seedExpense(300, 'entertainment', 5); // June - over the suggested 100 budget
+
+    const now = new Date(Date.UTC(2026, 5, 15));
+    const result = await analyticsService.getInsights(userId, now);
+
+    expect(
+      result.findings.some(
+        (f) => f.includes('entertainment') && f.includes('suggested monthly budget')
+      )
+    ).toBe(true);
+  });
+});
+
+describe('analyticsService.getBudgets', () => {
+  it('proposes a budget from prior months for the current calendar month, scoped to the caller', async () => {
+    const someUser = new mongoose.Types.ObjectId();
+    await transactionService.createTransaction(someUser, {
+      type: 'expense',
+      amount: 100,
+      category: 'food',
+      date: new Date(Date.UTC(2026, 4, 15)), // May
+    });
+    await transactionService.createTransaction(someUser, {
+      type: 'expense',
+      amount: 300,
+      category: 'food',
+      date: new Date(Date.UTC(2026, 5, 15)), // June - this month
+    });
+
+    const now = new Date(Date.UTC(2026, 5, 20));
+    const result = await analyticsService.getBudgets(someUser, now);
+
+    expect(result.period).toEqual({ year: 2026, month: 6 });
+    expect(result.budgets).toContainEqual({
+      category: 'food',
+      suggested: 100,
+      current: 300,
+      status: 'over',
+    });
+  });
 });
 
 describe('analyticsService.getSummary caching', () => {

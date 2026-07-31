@@ -1,12 +1,17 @@
 import { z } from 'zod';
 
-export const createTransactionSchema = z.object({
-  type: z.enum(['income', 'expense']),
-  amount: z.coerce.number().positive('Amount must be greater than zero'),
-  category: z.string().trim().toLowerCase().min(1, 'Category is required').max(40),
-  description: z.string().trim().max(280).optional(),
-  date: z.coerce.date(),
-});
+export const createTransactionSchema = z
+  .object({
+    type: z.enum(['income', 'expense']),
+    amount: z.coerce.number().positive('Amount must be greater than zero'),
+    category: z.string().trim().toLowerCase().min(1).max(40).optional(),
+    description: z.string().trim().max(280).optional(),
+    date: z.coerce.date(),
+  })
+  .refine((value) => Boolean(value.category) || Boolean(value.description), {
+    message: 'Provide a category, or a description to derive one from',
+    path: ['category'],
+  });
 
 export const listTransactionsQuerySchema = z.object({
   type: z.enum(['income', 'expense']).optional(),

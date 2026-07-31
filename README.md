@@ -193,13 +193,14 @@ src/
     respond.js            Success-envelope helper
     token.js              JWT sign/verify
     analytics.js          Pure aggregation functions (no DB, no req)
+    categorizer.js        Pure keyword-based category derivation (no DB, no req)
     aiHelper.js           Rule-based insights + optional Claude write-up
     eventBus.js           In-process EventEmitter for transaction writes
   data/                   Seed fixtures
 scripts/
   seed.js                 Idempotent database seeding
   dev-memory.js           In-memory MongoDB dev server
-tests/                    26 suites, 137 tests
+tests/                    27 suites, 161 tests
 docs/
   FinEdge.postman_collection.json
 ```
@@ -339,6 +340,14 @@ curl -X POST http://localhost:3000/api/transactions \
   -d '{"type":"expense","amount":25,"category":"food","date":"2026-03-10"}'
 ```
 
+`category` is **optional** on create: omit it and it is derived from `description` via
+keyword matching (see [Auto-categorization](#auto-categorization-and-budget-suggestions)
+below), falling back to `"uncategorized"` when nothing matches. An explicit `category`
+is always kept as given and is never overridden by the derived value. At least one of
+`category` or `description` is required — a request with neither returns `400`, since
+there would be nothing to categorize from. `PATCH` is unchanged: it never derives a
+category, so a patch with neither field simply leaves `category` untouched.
+
 **Query parameters on `GET /api/transactions`:**
 
 | Param | Type | Default |
@@ -365,6 +374,7 @@ collection.
 | GET | `/api/analytics/summary` | 200 `{ summary, categories }` |
 | GET | `/api/analytics/monthly?year=&month=` | 200 `{ period, summary, categories, monthOverMonth }` |
 | GET | `/api/analytics/insights` | 200 `{ period, headline, findings, generatedBy }` |
+| GET | `/api/analytics/budgets` | 200 `{ period, budgets }` |
 
 ### Real-time
 
@@ -490,6 +500,8 @@ run.
 - `monthOverMonth` — absolute and fractional change
 - `savingsRate` — net as a fraction of income
 - `detectSpikes` — a category exceeding 1.5× its trailing average
+- `suggestBudgets` — a proposed budget per category from its trailing average, flagged
+  `over`, `under` or `on-track` against the current month
 
 `GET /api/analytics/insights` always returns rule-based findings computed from your
 own transactions:
@@ -513,6 +525,37 @@ never the model.
 
 **The LLM path can never fail a request.** Any API error is caught, logged, and
 answered with the rule-based result; the endpoint returns 200 either way.
+
+### Auto-categorization and budget suggestions
+
+`src/utils/categorizer.js` is another pure, dependency-free module: `categorize(description)`
+lowercases the text and matches it against `CATEGORY_KEYWORDS` — a fixed map of category
+name to lowercase keywords (`food`, `transport`, `rent`, `utilities`, `entertainment`,
+`health`, `shopping`) — on **word boundaries**, so `"carpet cleaning"` is not mistaken
+for `transport` via `"car"`. It returns the first matching category, or `null` if
+nothing matches or the description is empty. `POST /api/transactions` calls it when
+`category` is omitted, as described in [Transactions](#transactions) above.
+
+`GET /api/analytics/budgets` reports on the current calendar month. For every category
+with at least one prior month of history, it proposes the rounded trailing average as a
+suggested budget and compares it against the current month:
+
+```json
+{
+  "period": { "year": 2026, "month": 3 },
+  "budgets": [
+    { "category": "food", "suggested": 180, "current": 540, "status": "over" },
+    { "category": "rent", "suggested": 1200, "current": 1200, "status": "on-track" }
+  ]
+}
+```
+
+Categories with no prior history are skipped — there is nothing to base a suggestion
+on — and the array is sorted by the size of the overspend, largest first, so the most
+actionable item leads. `GET /api/analytics/insights` reuses the same prior-months data
+already fetched for spike detection to compute these budgets (no extra database
+queries) and, when a category is over budget, adds a saving-tip finding naming it and
+the amount by which it is over.
 
 ### Summary cache
 
@@ -609,7 +652,7 @@ and the connection is closed instead.
 ## Testing
 
 ```bash
-npm test              # 137 tests across 26 suites
+npm test              # 161 tests across 27 suites
 npm run test:coverage # with the 70% gate
 npm run lint
 ```
@@ -624,10 +667,10 @@ going unnoticed.
 
 | Metric | Coverage | Threshold |
 |---|---|---|
-| Statements | 92.84% | 70% |
-| Branches | 81.52% | 70% |
-| Functions | 94.39% | 70% |
-| Lines | 93.77% | 70% |
+| Statements | 93.53% | 70% |
+| Branches | 83.42% | 70% |
+| Functions | 95.00% | 70% |
+| Lines | 94.33% | 70% |
 
 Every protected endpoint is covered by four cases: happy path, validation failure
 (400), unauthenticated (401), and **cross-user access denied** — the last is
@@ -645,7 +688,7 @@ Import `docs/FinEdge.postman_collection.json`.
 
 Start a server first (`npm run dev`, or `npm run dev:memory` if you have no
 database), then hit **Run Collection**. It is a regression suite, not just a request
-list: **46 requests, 103 assertions** across 8 folders covering every endpoint plus
+list: **50 requests, 110 assertions** across 9 folders covering every endpoint plus
 validation failures, auth failures, the error contract, and cross-user isolation.
 
 Run `Register` or `Login` first if running requests individually — both store the

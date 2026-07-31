@@ -95,3 +95,31 @@ export function detectSpikes(currentCategories, priorMonths, threshold = 1.5) {
 
   return spikes.sort((a, b) => b.ratio - a.ratio);
 }
+
+export function suggestBudgets(currentCategories, priorMonths, options = {}) {
+  const { minMonths = 1 } = options;
+  const suggestions = [];
+
+  for (const bucket of currentCategories) {
+    const history = priorMonths
+      .map((month) => month.find((entry) => entry.category === bucket.category))
+      .filter(Boolean)
+      .map((entry) => entry.expense);
+
+    if (history.length < minMonths) continue;
+
+    const average = history.reduce((sum, value) => sum + value, 0) / history.length;
+    const suggested = round(average);
+    const current = bucket.expense;
+
+    let status = 'on-track';
+    if (current > suggested) status = 'over';
+    else if (current < suggested) status = 'under';
+
+    suggestions.push({ category: bucket.category, suggested, current, status });
+  }
+
+  return suggestions.sort(
+    (a, b) => b.current - b.suggested - (a.current - a.suggested)
+  );
+}

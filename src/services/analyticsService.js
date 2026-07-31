@@ -5,6 +5,7 @@ import {
   monthOverMonth,
   savingsRate,
   detectSpikes,
+  suggestBudgets,
 } from '../utils/analytics.js';
 import { generateInsights } from '../utils/aiHelper.js';
 import { TTLCache, DEFAULT_TTL_MS } from './cacheService.js';
@@ -75,7 +76,7 @@ export async function getMonthly(userId, year, month) {
   };
 }
 
-export async function getInsights(userId, now = new Date()) {
+async function currentAndPriorMonthCategories(userId, now) {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth() + 1;
 
@@ -91,6 +92,15 @@ export async function getInsights(userId, now = new Date()) {
     priorMonths.push(groupByCategory(txs));
   }
 
+  return { year, month, currentTxs, priorMonths };
+}
+
+export async function getInsights(userId, now = new Date()) {
+  const { year, month, currentTxs, priorMonths } = await currentAndPriorMonthCategories(
+    userId,
+    now
+  );
+
   const summary = summarize(currentTxs);
   const categories = groupByCategory(currentTxs);
 
@@ -99,8 +109,23 @@ export async function getInsights(userId, now = new Date()) {
     categories,
     savingsRate: savingsRate(summary),
     spikes: detectSpikes(categories, priorMonths),
+    budgets: suggestBudgets(categories, priorMonths),
   };
 
   const insights = await generateInsights(stats);
   return { period: { year, month }, ...insights };
+}
+
+export async function getBudgets(userId, now = new Date()) {
+  const { year, month, currentTxs, priorMonths } = await currentAndPriorMonthCategories(
+    userId,
+    now
+  );
+
+  const categories = groupByCategory(currentTxs);
+
+  return {
+    period: { year, month },
+    budgets: suggestBudgets(categories, priorMonths),
+  };
 }

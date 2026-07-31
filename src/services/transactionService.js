@@ -1,6 +1,7 @@
 import Transaction from '../models/transactionModel.js';
 import AppError from '../utils/AppError.js';
 import { bus, TRANSACTION_CHANGED } from '../utils/eventBus.js';
+import { categorize } from '../utils/categorizer.js';
 
 function buildQuery(userId, { type, category, from, to }) {
   const query = { userId };
@@ -15,7 +16,8 @@ function buildQuery(userId, { type, category, from, to }) {
 }
 
 export async function createTransaction(userId, data) {
-  const tx = await Transaction.create({ ...data, userId });
+  const category = data.category || categorize(data.description) || 'uncategorized';
+  const tx = await Transaction.create({ ...data, category, userId });
   bus.emit(TRANSACTION_CHANGED, { userId: String(userId), action: 'created' });
   return tx.toJSON();
 }

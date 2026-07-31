@@ -13,6 +13,7 @@ const PROTECTED = [
   ['get', '/api/analytics/summary'],
   ['get', '/api/analytics/monthly?year=2026&month=3'],
   ['get', '/api/analytics/insights'],
+  ['get', '/api/analytics/budgets'],
 ];
 
 function isFailureEnvelope(body) {

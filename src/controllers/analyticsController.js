@@ -14,3 +14,7 @@ export const monthly = asyncHandler(async (req, res) => {
 export const insights = asyncHandler(async (req, res) => {
   sendData(res, await analyticsService.getInsights(req.user.id));
 });
+
+export const budgets = asyncHandler(async (req, res) => {
+  sendData(res, await analyticsService.getBudgets(req.user.id));
+});

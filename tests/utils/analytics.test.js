@@ -4,6 +4,7 @@ import {
   monthOverMonth,
   savingsRate,
   detectSpikes,
+  suggestBudgets,
 } from '../../src/utils/analytics.js';
 
 const txs = [
@@ -93,5 +94,61 @@ describe('detectSpikes', () => {
 
   it('ignores categories with no prior history', () => {
     expect(detectSpikes(current, [])).toHaveLength(0);
+  });
+});
+
+describe('suggestBudgets', () => {
+  it('suggests the trailing average and flags "over" when current exceeds it', () => {
+    const current = [{ category: 'food', income: 0, expense: 300, net: -300, count: 3 }];
+    const prior = [
+      [{ category: 'food', income: 0, expense: 100, net: -100, count: 1 }],
+      [{ category: 'food', income: 0, expense: 200, net: -200, count: 1 }],
+    ];
+    const result = suggestBudgets(current, prior);
+    expect(result).toEqual([
+      { category: 'food', suggested: 150, current: 300, status: 'over' },
+    ]);
+  });
+
+  it('flags "under" when current is below the trailing average', () => {
+    const current = [{ category: 'food', income: 0, expense: 50, net: -50, count: 1 }];
+    const prior = [[{ category: 'food', income: 0, expense: 100, net: -100, count: 1 }]];
+    const result = suggestBudgets(current, prior);
+    expect(result[0]).toMatchObject({ category: 'food', suggested: 100, current: 50, status: 'under' });
+  });
+
+  it('flags "on-track" when current equals the suggested budget', () => {
+    const current = [{ category: 'food', income: 0, expense: 100, net: -100, count: 1 }];
+    const prior = [[{ category: 'food', income: 0, expense: 100, net: -100, count: 1 }]];
+    const result = suggestBudgets(current, prior);
+    expect(result[0]).toMatchObject({ category: 'food', suggested: 100, current: 100, status: 'on-track' });
+  });
+
+  it('skips categories with no prior history', () => {
+    const current = [
+      { category: 'food', income: 0, expense: 100, net: -100, count: 1 },
+      { category: 'rent', income: 0, expense: 1200, net: -1200, count: 1 },
+    ];
+    const prior = [[{ category: 'food', income: 0, expense: 100, net: -100, count: 1 }]];
+    const result = suggestBudgets(current, prior);
+    expect(result).toHaveLength(1);
+    expect(result[0].category).toBe('food');
+  });
+
+  it('sorts the largest overspend first', () => {
+    const current = [
+      { category: 'food', income: 0, expense: 150, net: -150, count: 1 },
+      { category: 'rent', income: 0, expense: 1300, net: -1300, count: 1 },
+      { category: 'entertainment', income: 0, expense: 40, net: -40, count: 1 },
+    ];
+    const prior = [
+      [
+        { category: 'food', income: 0, expense: 100, net: -100, count: 1 },
+        { category: 'rent', income: 0, expense: 1200, net: -1200, count: 1 },
+        { category: 'entertainment', income: 0, expense: 100, net: -100, count: 1 },
+      ],
+    ];
+    const result = suggestBudgets(current, prior);
+    expect(result.map((b) => b.category)).toEqual(['rent', 'food', 'entertainment']);
   });
 });

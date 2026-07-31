@@ -33,6 +33,26 @@ describe('buildRuleInsights', () => {
     const result = buildRuleInsights(empty);
     expect(result.findings).toEqual(['No transactions recorded for this period.']);
   });
+
+  it('adds a saving-tip finding naming the category most over its suggested budget', () => {
+    const withBudgets = {
+      ...stats,
+      budgets: [
+        { category: 'rent', suggested: 200, current: 300, status: 'over' },
+        { category: 'food', suggested: 300, current: 250, status: 'under' },
+      ],
+    };
+    const result = buildRuleInsights(withBudgets);
+    expect(
+      result.findings.some((f) => f.includes('rent') && f.includes('100') && f.includes('200'))
+    ).toBe(true);
+  });
+
+  it('adds no saving-tip finding when budgets is absent or empty', () => {
+    const withoutOverspend = { ...stats, budgets: [] };
+    const result = buildRuleInsights(withoutOverspend);
+    expect(result.findings.length).toBe(buildRuleInsights(stats).findings.length);
+  });
 });
 
 describe('generateInsights', () => {
