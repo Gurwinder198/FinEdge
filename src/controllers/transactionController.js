@@ -14,7 +14,7 @@ export const list = asyncHandler(async (req, res) => {
 
 export const getOne = asyncHandler(async (req, res) => {
   const tx = await transactionService.getOwned(req.user.id, req.validated.params.id);
-  sendData(res, tx.toJSON());
+  sendData(res, tx);
 });
 
 export const update = asyncHandler(async (req, res) => {

@@ -25,4 +25,9 @@ describe('Transaction model', () => {
   it('requires userId, category and date', async () => {
     await expect(Transaction.create({ type: 'income', amount: 5 })).rejects.toThrow();
   });
+
+  it('trims and lowercases the category', async () => {
+    const tx = await Transaction.create({ ...base, category: '  FoOd  ' });
+    expect(tx.toJSON().category).toBe('food');
+  });
 });

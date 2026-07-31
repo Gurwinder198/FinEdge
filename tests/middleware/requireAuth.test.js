@@ -29,4 +29,10 @@ describe('requireAuth', () => {
     const res = await request(buildApp()).get('/me').set('Authorization', 'Basic abc');
     expect(res.status).toBe(401);
   });
+
+  it('rejects a Bearer scheme with no token after it', async () => {
+    const res = await request(buildApp()).get('/me').set('Authorization', 'Bearer');
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('UNAUTHORIZED');
+  });
 });

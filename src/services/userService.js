@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import User from '../models/userModel.js';
 import { signToken } from '../utils/token.js';
 import AppError from '../utils/AppError.js';
+import * as transactionService from './transactionService.js';
 
 const SALT_ROUNDS = 10;
 
@@ -51,8 +52,10 @@ export async function updateUser(id, patch) {
 }
 
 export async function deleteUser(id) {
-  const user = await User.findByIdAndDelete(id);
+  const user = await User.findById(id);
   if (!user) {
     throw AppError.notFound('User');
   }
+  await transactionService.deleteAllForUser(id);
+  await user.deleteOne();
 }

@@ -38,7 +38,7 @@ export async function getOwned(userId, id) {
   if (!tx) {
     throw AppError.notFound('Transaction');
   }
-  return tx;
+  return tx.toJSON();
 }
 
 export async function updateTransaction(userId, id, patch) {
@@ -65,4 +65,9 @@ export async function findInRange(userId, from, to) {
     date: { $gte: from, $lte: to },
   }).sort({ date: 1 });
   return items.map((tx) => tx.toJSON());
+}
+
+export async function deleteAllForUser(userId) {
+  const result = await Transaction.deleteMany({ userId });
+  return result.deletedCount;
 }
