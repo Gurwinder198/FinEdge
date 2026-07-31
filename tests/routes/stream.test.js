@@ -12,19 +12,33 @@ import { createTransaction } from '../../src/services/transactionService.js';
 
 let server;
 let port;
+// The count of TRANSACTION_CHANGED listeners once module-scope side effects
+// (analyticsService attaches a cache-invalidation listener at import time)
+// have settled, but before any test has opened a connection. Every test in
+// this file should start and end at this baseline; see the afterEach below.
+let baselineListenerCount;
 const openRequests = new Set();
 
 beforeAll(async () => {
   server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, resolve));
   port = server.address().port;
+  baselineListenerCount = bus.listenerCount(TRANSACTION_CHANGED);
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const req of openRequests) {
     req.destroy();
   }
   openRequests.clear();
+
+  // req.destroy() only tears down the client side; the server's
+  // `req.on('close', cleanup)` handler in streamRoutes.js — which removes
+  // the bus listener and clears the heartbeat — runs asynchronously after
+  // that. Without waiting here, a still-attached listener from this test
+  // can leak into the next test's "before" snapshot, which is exactly what
+  // made the cleanup test flaky under full-suite load.
+  await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) === baselineListenerCount);
 });
 
 afterAll(async () => {
@@ -181,18 +195,20 @@ describe('GET /api/stream', () => {
   it(
     'removes its bus listener when the client disconnects',
     async () => {
-      const before = bus.listenerCount(TRANSACTION_CHANGED);
+      // The afterEach above guarantees every test starts from
+      // baselineListenerCount, so we assert against that trusted file-level
+      // baseline rather than re-snapshotting the count here.
       const user = await registerUser('sse-cleanup@example.com');
       const { req, res } = await get(`/api/stream?token=${user.token}`);
       createSseReader(res);
 
-      await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) > before);
-      expect(bus.listenerCount(TRANSACTION_CHANGED)).toBe(before + 1);
+      await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) > baselineListenerCount);
+      expect(bus.listenerCount(TRANSACTION_CHANGED)).toBe(baselineListenerCount + 1);
 
       req.destroy();
 
-      await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) === before);
-      expect(bus.listenerCount(TRANSACTION_CHANGED)).toBe(before);
+      await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) === baselineListenerCount);
+      expect(bus.listenerCount(TRANSACTION_CHANGED)).toBe(baselineListenerCount);
     },
     20000
   );
