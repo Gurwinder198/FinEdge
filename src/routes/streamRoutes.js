@@ -1,10 +1,17 @@
 import { Router } from 'express';
+import requireAuth from '../middleware/requireAuth.js';
 import requireAuthStream from '../middleware/requireAuthStream.js';
+import { createTicket } from '../controllers/streamController.js';
 import { bus, TRANSACTION_CHANGED } from '../utils/eventBus.js';
 
 const HEARTBEAT_MS = 30000;
 
 const router = Router();
+
+// Header-authenticated: exchanges a JWT for a single-use, 30-second ticket
+// that the SSE connection below accepts in its query string instead of the
+// JWT itself. See src/services/streamTicketService.js for the rationale.
+router.post('/ticket', requireAuth, createTicket);
 
 // SSE caveat on the "only errorHandler writes a failure response" rule:
 // once res.flushHeaders() below has run, the response is committed as a

@@ -28,4 +28,18 @@ describe('logger', () => {
     expect(lines[0]).toContain('token=REDACTED');
     expect(lines[0]).toContain('foo=bar');
   });
+
+  it('redacts a ticket query parameter while keeping other params intact', async () => {
+    const lines = [];
+    const app = express();
+    app.use(logger({ write: (line) => lines.push(line) }));
+    app.get('/stream', (req, res) => res.status(200).json({}));
+
+    await request(app).get('/stream?ticket=abc123&foo=bar');
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain('abc123');
+    expect(lines[0]).toContain('ticket=REDACTED');
+    expect(lines[0]).toContain('foo=bar');
+  });
 });

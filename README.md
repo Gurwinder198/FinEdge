@@ -175,10 +175,11 @@ src/
     streamRoutes.js         SSE transaction feed
   controllers/            Read req, call a service, shape the response
     authController.js  userController.js
-    transactionController.js  analyticsController.js
+    transactionController.js  analyticsController.js  streamController.js
   services/               Business rules, ownership checks
     userService.js  transactionService.js  analyticsService.js
     cacheService.js        Generic in-memory TTL cache
+    streamTicketService.js Single-use, 30s tickets for /api/stream auth
   models/                 Mongoose schemas and indexes
     userModel.js  transactionModel.js
   schemas/                Zod request schemas
@@ -188,7 +189,7 @@ src/
     logger.js             One line per completed request
     validator.js          Zod validation → req.validated
     requireAuth.js        Bearer token → req.user
-    requireAuthStream.js  Query-string token → req.user, for /api/stream only
+    requireAuthStream.js  Query-string ticket → req.user, for /api/stream only
     notFound.js           Unmatched route → 404
     rateLimiter.js         Global + auth request throttling
   utils/
@@ -204,7 +205,7 @@ src/
 scripts/
   seed.js                 Idempotent database seeding
   dev-memory.js           In-memory MongoDB dev server
-tests/                    27 suites, 161 tests
+tests/                    28 suites, 178 tests
 docs/
   FinEdge.postman_collection.json
 ```
@@ -384,6 +385,7 @@ collection.
 
 | Method | Path | Success |
 |---|---|---|
+| POST | `/api/stream/ticket` | 201 `{ ticket, expiresIn }` |
 | GET | `/api/stream` | 200 `text/event-stream`, one connection per client |
 
 ```bash
@@ -604,13 +606,27 @@ the event bus described above; the cache is the first.
 ### Connecting
 
 The browser `EventSource` API cannot set request headers, so it cannot send
-`Authorization: Bearer <token>`. The token is therefore passed as a query
-parameter instead:
+`Authorization: Bearer <token>` — something has to go in the URL for this one
+endpoint. Rather than put the JWT itself there, the client first exchanges it
+for a single-use, 30-second **ticket** over a normal header-authenticated
+request, then opens the stream with that ticket instead:
 
 ```js
-const es = new EventSource(`/api/stream?token=${token}`);
+const { data } = await fetch('/api/stream/ticket', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}` },
+}).then((r) => r.json());
+
+const es = new EventSource(`/api/stream?ticket=${data.ticket}`);
 es.addEventListener('transaction', (e) => console.log(JSON.parse(e.data)));
 ```
+
+A ticket is consumed the instant the connection is accepted — attempting to
+reuse it, or any connection attempt more than 30 seconds after it was issued,
+gets a `401`. This has a real consequence for client code: if the stream
+drops and you want to reconnect (including `EventSource`'s own automatic
+reconnect), you must request a **fresh** ticket first — the one you already
+used will not work a second time.
 
 ### Event shape
 
@@ -629,41 +645,58 @@ balancers do not treat the connection as idle and close it. Comment lines
 (starting with `:`) are part of the SSE protocol and are ignored by
 `EventSource`, so no client-side handling is needed for them.
 
-### The token-in-the-URL trade-off
+### Why a ticket instead of the JWT
 
-Putting a JWT in a query string is **weaker than header auth** — it can end up
-in server access logs, reverse-proxy logs, and browser history in a way a
-header never does. This weakening is deliberately contained to this one
-endpoint:
+Putting a long-lived JWT in a query string is **weaker than header auth** —
+it can end up in server access logs, reverse-proxy logs, and browser history
+in a way a header never does, and it stays valid there for the rest of its
+lifetime (`JWT_EXPIRES_IN`, a day by default). A ticket closes that gap:
 
+- It is **cryptographically random** (`crypto.randomBytes(32)`), not
+  sequential or derived from anything guessable.
+- It is **single-use** — redeeming it deletes it immediately, so a second
+  connection attempt with the same ticket is rejected even seconds later.
+- It **expires in 30 seconds** — by the time a ticket could plausibly be
+  read out of a log file, it is already both expired and spent.
 - `src/middleware/requireAuthStream.js` is a separate middleware from
-  `requireAuth.js` and is the only place a query-string token is accepted.
-  Every other endpoint still requires a header, so this exposure never spreads
-  to the rest of the API.
-- The app's own request logger (`src/middleware/logger.js`) redacts any
-  `token` query parameter to `REDACTED` before writing a log line, so the
-  token never appears in FinEdge's own logs.
+  `requireAuth.js` and is the only place a query-string credential is
+  accepted at all. Every other endpoint still requires a header, and it no
+  longer accepts a JWT in any form — `?token=<jwt>` is rejected outright, not
+  merely supplemented by the ticket flow.
+- The app's own request logger (`src/middleware/logger.js`) redacts both
+  `token` and `ticket` query parameters to `REDACTED` before writing a log
+  line, so neither ever appears in FinEdge's own logs — belt and braces on
+  top of the ticket's short lifetime.
 - This does **not** protect against upstream infrastructure — a reverse proxy,
   CDN, or load balancer in front of this API may still record the full URL,
-  including the token, in its own access logs. If you deploy behind such
-  infrastructure, configure it not to log query strings on this path, or
-  accept the residual exposure.
+  including the ticket, in its own access logs. Because the ticket is
+  single-use and 30 seconds old by the time any such log is read, the
+  practical exposure is far smaller than it was for the JWT it replaces.
+
+Tickets are held in an in-memory `TTLCache` instance
+(`src/services/streamTicketService.js`), separate from the summary cache
+described above. Like that cache, this means tickets do not survive a
+process restart and are not shared across multiple instances of the API — a
+ticket issued by one instance cannot be redeemed against another. That is
+the same simplicity trade-off the summary cache makes, not a new one; a
+multi-instance deployment would need a shared store (e.g. Redis) for both.
 
 ### Failure handling
 
-A missing or invalid token returns the standard `401 UNAUTHORIZED` failure
-envelope, exactly like every other protected route — that check happens
-before any stream headers are written. Once the connection is established,
-though, the response is committed to `text/event-stream` and can no longer be
-turned into a JSON error response; a failure inside an open stream is logged
-and the connection is closed instead.
+A missing, unknown, expired or already-used ticket returns the standard
+`401 UNAUTHORIZED` failure envelope, exactly like every other protected
+route — that check happens before any stream headers are written. Once the
+connection is established, though, the response is committed to
+`text/event-stream` and can no longer be turned into a JSON error response;
+a failure inside an open stream is logged and the connection is closed
+instead.
 
 ---
 
 ## Testing
 
 ```bash
-npm test              # 161 tests across 27 suites
+npm test              # 178 tests across 28 suites
 npm run test:coverage # with the 70% gate
 npm run lint
 ```
@@ -678,10 +711,10 @@ going unnoticed.
 
 | Metric | Coverage | Threshold |
 |---|---|---|
-| Statements | 93.53% | 70% |
-| Branches | 83.42% | 70% |
-| Functions | 95.00% | 70% |
-| Lines | 94.33% | 70% |
+| Statements | 93.84% | 70% |
+| Branches | 84.61% | 70% |
+| Functions | 95.16% | 70% |
+| Lines | 94.61% | 70% |
 
 Every protected endpoint is covered by four cases: happy path, validation failure
 (400), unauthenticated (401), and **cross-user access denied** — the last is
@@ -699,8 +732,12 @@ Import `docs/FinEdge.postman_collection.json`.
 
 Start a server first (`npm run dev`, or `npm run dev:memory` if you have no
 database), then hit **Run Collection**. It is a regression suite, not just a request
-list: **50 requests, 110 assertions** across 9 folders covering every endpoint plus
+list: **52 requests, 116 assertions** across 10 folders covering every endpoint plus
 validation failures, auth failures, the error contract, and cross-user isolation.
+
+The stream folder covers `POST /api/stream/ticket` only — an SSE connection is a
+never-ending response, which Postman's collection runner handles poorly, so
+`GET /api/stream` itself is exercised by the automated test suite instead.
 
 Run `Register` or `Login` first if running requests individually — both store the
 token in a collection variable that every other request reads.

@@ -1,25 +1,33 @@
-import { verifyToken } from '../utils/token.js';
+import { redeemTicket } from '../services/streamTicketService.js';
 import AppError from '../utils/AppError.js';
 
 // The browser EventSource API cannot set request headers, so it cannot send
-// `Authorization: Bearer <token>`. The token therefore has to travel in the
-// query string for this one endpoint. That is a genuine weakening (URL
-// tokens land in access logs, proxy logs and browser history), so it is
-// deliberately isolated here rather than added as a fallback to
-// requireAuth — every other route still requires a header, and only the
-// stream endpoint accepts a query-string token.
+// `Authorization: Bearer <token>`. Something therefore has to travel in the
+// query string for this one endpoint — but it no longer has to be the JWT
+// itself. Clients first exchange their JWT for a single-use ticket via
+// `POST /api/stream/ticket` (header-authenticated, like every other route),
+// then open the stream with `?ticket=<ticket>`. A ticket is
+// cryptographically random, lives for 30 seconds, and is deleted the moment
+// it is redeemed (see src/services/streamTicketService.js), so even if it
+// ends up in an access log, a proxy log, or browser history, it is already
+// expired and spent by the time anyone could read it there — unlike a JWT,
+// which stays valid for the rest of its (much longer) lifetime. This
+// middleware is deliberately isolated from requireAuth.js: every other route
+// still requires a header, and only the stream endpoint accepts a
+// query-string credential at all.
 export default function requireAuthStream(req, res, next) {
-  const token = req.query.token;
+  const ticket = req.query.ticket;
 
-  if (!token) {
+  if (!ticket) {
     return next(AppError.unauthorized());
   }
 
-  try {
-    const payload = verifyToken(token);
-    req.user = { id: payload.sub };
-    return next();
-  } catch (err) {
-    return next(err);
+  const userId = redeemTicket(ticket);
+
+  if (!userId) {
+    return next(AppError.unauthorized('Invalid or expired stream ticket'));
   }
+
+  req.user = { id: userId };
+  return next();
 }

@@ -52,6 +52,15 @@ async function registerUser(email) {
   return { id: res.body.data.user.id, token: res.body.data.token };
 }
 
+// Exchanges a JWT for a stream ticket the same way a real client would:
+// a normal header-authenticated POST, via supertest against the app
+// directly (no need for the raw-socket server used by the SSE tests below,
+// since this is an ordinary request/response cycle that resolves).
+async function getTicket(token) {
+  const res = await request(app).post('/api/stream/ticket').set('Authorization', `Bearer ${token}`);
+  return res.body.data.ticket;
+}
+
 function get(pathAndQuery) {
   return new Promise((resolve, reject) => {
     const req = http.get({ host: '127.0.0.1', port, path: pathAndQuery }, (res) => {
@@ -114,8 +123,43 @@ async function waitFor(predicate, { timeout = 15000, interval = 20 } = {}) {
   }
 }
 
+describe('POST /api/stream/ticket', () => {
+  it('rejects a request with no Authorization header', async () => {
+    const res = await request(app).post('/api/stream/ticket');
+
+    expect(res.statusCode).toBe(401);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it('issues a ticket for a valid Bearer header', async () => {
+    const user = await registerUser('sse-ticket@example.com');
+    const res = await request(app)
+      .post('/api/stream/ticket')
+      .set('Authorization', `Bearer ${user.token}`);
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(typeof res.body.data.ticket).toBe('string');
+    expect(res.body.data.ticket.length).toBeGreaterThan(20);
+    expect(res.body.data.expiresIn).toBe(30);
+  });
+
+  it('returns a different ticket on each successive request (proves randomness)', async () => {
+    const user = await registerUser('sse-ticket-random@example.com');
+    const first = await request(app)
+      .post('/api/stream/ticket')
+      .set('Authorization', `Bearer ${user.token}`);
+    const second = await request(app)
+      .post('/api/stream/ticket')
+      .set('Authorization', `Bearer ${user.token}`);
+
+    expect(first.body.data.ticket).not.toBe(second.body.data.ticket);
+  });
+});
+
 describe('GET /api/stream', () => {
-  it('rejects a connection with no token via the standard 401 envelope', async () => {
+  it('rejects a connection with no ticket via the standard 401 envelope', async () => {
     const { req, res } = await get('/api/stream');
     const body = await readJsonBody(res);
     req.destroy();
@@ -125,8 +169,8 @@ describe('GET /api/stream', () => {
     expect(body.error.code).toBe('UNAUTHORIZED');
   });
 
-  it('rejects a connection with an invalid token', async () => {
-    const { req, res } = await get('/api/stream?token=not-a-real-token');
+  it('rejects a connection with a garbage ticket', async () => {
+    const { req, res } = await get('/api/stream?ticket=not-a-real-ticket');
     const body = await readJsonBody(res);
     req.destroy();
 
@@ -134,9 +178,20 @@ describe('GET /api/stream', () => {
     expect(body.error.code).toBe('UNAUTHORIZED');
   });
 
-  it('accepts a connection with a valid token and opens an event-stream', async () => {
-    const { token } = await registerUser('sse-valid@example.com');
+  it('rejects the old query-string JWT flow — ?token=<jwt> no longer works', async () => {
+    const { token } = await registerUser('sse-old-flow@example.com');
     const { req, res } = await get(`/api/stream?token=${token}`);
+    const body = await readJsonBody(res);
+    req.destroy();
+
+    expect(res.statusCode).toBe(401);
+    expect(body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it('accepts a connection with a valid ticket and opens an event-stream', async () => {
+    const user = await registerUser('sse-valid@example.com');
+    const ticket = await getTicket(user.token);
+    const { req, res } = await get(`/api/stream?ticket=${ticket}`);
 
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('text/event-stream');
@@ -148,7 +203,8 @@ describe('GET /api/stream', () => {
     'delivers a transaction created by the connected user',
     async () => {
       const user = await registerUser('sse-owner@example.com');
-      const { req, res } = await get(`/api/stream?token=${user.token}`);
+      const ticket = await getTicket(user.token);
+      const { req, res } = await get(`/api/stream?ticket=${ticket}`);
       const events = createSseReader(res);
 
       await createTransaction(user.id, {
@@ -174,7 +230,8 @@ describe('GET /api/stream', () => {
       const userA = await registerUser('sse-a@example.com');
       const userB = await registerUser('sse-b@example.com');
 
-      const { req, res } = await get(`/api/stream?token=${userA.token}`);
+      const ticket = await getTicket(userA.token);
+      const { req, res } = await get(`/api/stream?ticket=${ticket}`);
       const events = createSseReader(res);
 
       await createTransaction(userB.id, {
@@ -199,7 +256,8 @@ describe('GET /api/stream', () => {
       // baselineListenerCount, so we assert against that trusted file-level
       // baseline rather than re-snapshotting the count here.
       const user = await registerUser('sse-cleanup@example.com');
-      const { req, res } = await get(`/api/stream?token=${user.token}`);
+      const ticket = await getTicket(user.token);
+      const { req, res } = await get(`/api/stream?ticket=${ticket}`);
       createSseReader(res);
 
       await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) > baselineListenerCount);
@@ -209,6 +267,28 @@ describe('GET /api/stream', () => {
 
       await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) === baselineListenerCount);
       expect(bus.listenerCount(TRANSACTION_CHANGED)).toBe(baselineListenerCount);
+    },
+    20000
+  );
+
+  it(
+    'rejects reusing the same ticket a second time (single use)',
+    async () => {
+      const user = await registerUser('sse-single-use@example.com');
+      const ticket = await getTicket(user.token);
+
+      const first = await get(`/api/stream?ticket=${ticket}`);
+      expect(first.res.statusCode).toBe(200);
+      first.req.destroy();
+
+      await waitFor(() => bus.listenerCount(TRANSACTION_CHANGED) === baselineListenerCount);
+
+      const second = await get(`/api/stream?ticket=${ticket}`);
+      const body = await readJsonBody(second.res);
+      second.req.destroy();
+
+      expect(second.res.statusCode).toBe(401);
+      expect(body.error.code).toBe('UNAUTHORIZED');
     },
     20000
   );
